@@ -156,6 +156,15 @@ public enum TextTranslationPipeline {
         }
         return String(out)
     }
+
+    /// 安全截取 `NSTextView` 的 `NSRange` 选区（校验 `NSNotFound` 与越界，过滤纯空白选区，避免 `NSRangeException`）
+    public static func extractSelectedSubstring(from text: String, nsRange: NSRange) -> String? {
+        guard nsRange.location != NSNotFound, nsRange.location >= 0, nsRange.length > 0 else { return nil }
+        let ns = text as NSString
+        guard nsRange.location <= ns.length, nsRange.length <= ns.length - nsRange.location else { return nil }
+        let slice = ns.substring(with: nsRange)
+        return slice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : slice
+    }
 }
 
 /// 单条历史记录中单个引擎的译文快照（支持多引擎并行对照完整回看）

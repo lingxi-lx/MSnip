@@ -290,6 +290,11 @@ func testTranslationConfigAndModels() {
     check(unwrapped == "This is a broken line from a PDF.\n\nSecond paragraph here.", "合并断行应拼接硬换行与连字符断词，同时保留空行分段")
     check(TextTranslationPipeline.splitCodeIdentifiers("fetchUserProfile_v2\nHTTPRequest-handler") == "fetch User Profile v2\nHTTP Request handler",
           "代码拆词应逐行拆分驼峰、连续大写、下划线与连字符并保留换行")
+    check(TextTranslationPipeline.extractSelectedSubstring(from: "Hello 世界 🌍", nsRange: NSRange(location: 6, length: 2)) == "世界"
+          && TextTranslationPipeline.extractSelectedSubstring(from: "Hello", nsRange: NSRange(location: NSNotFound, length: 0)) == nil
+          && TextTranslationPipeline.extractSelectedSubstring(from: "Hello", nsRange: NSRange(location: 3, length: 10)) == nil
+          && TextTranslationPipeline.extractSelectedSubstring(from: "   \n\t ", nsRange: NSRange(location: 0, length: 4)) == nil,
+          "自家窗口选区安全截取应正确处理中文选区、NSNotFound、越界与纯空白选区")
     check(TextTranslationPipeline.isSensitiveBundleID("com.1password.1password")
           && TextTranslationPipeline.isSensitiveBundleID("com.apple.Passwords")
           && !TextTranslationPipeline.isSensitiveBundleID("com.apple.Safari"),

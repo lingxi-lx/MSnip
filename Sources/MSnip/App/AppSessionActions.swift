@@ -359,21 +359,37 @@ extension AppController {
 
     @objc func startQuickTranslate(_ sender: Any? = nil) { beginCaptureSession(mode: .quickTranslate, fromMenuClick: sender is NSMenuItem) }
 
-    /// 划词 / 输入二合一纯文本翻译入口：前台应用有选中文字时自动取词直翻，无选中时呼出输入翻译小窗
+    /// 划词 / 输入二合一纯文本翻译入口：前台应用或 MSnip 自家窗口/贴图有选中文字时自动取词直翻，无选中时呼出输入翻译小窗
     @objc func startTextTranslate(_ sender: Any? = nil) {
         let fromMenu = (sender is NSMenuItem)
         let capturedFrontApp = SelectionTextGrabber.currentExternalFrontmostApp()
+        let capturedOwnSelection = captureOwnWindowSelectedText(externalFrontApp: capturedFrontApp)
         let anchorPoint = NSEvent.mouseLocation
         if isStatusMenuOpen || fromMenu {
             runAfterStatusMenuDismissed(fromMenuClick: fromMenu) { [weak self] in
-                self?.launchTextTranslate(frontApp: capturedFrontApp, anchorPoint: anchorPoint, allowToggleClose: false)
+                self?.launchTextTranslate(
+                    frontApp: capturedFrontApp,
+                    ownSelectedText: capturedOwnSelection,
+                    anchorPoint: anchorPoint,
+                    allowToggleClose: false
+                )
             }
             return
         }
-        launchTextTranslate(frontApp: capturedFrontApp, anchorPoint: anchorPoint, allowToggleClose: true)
+        launchTextTranslate(
+            frontApp: capturedFrontApp,
+            ownSelectedText: capturedOwnSelection,
+            anchorPoint: anchorPoint,
+            allowToggleClose: true
+        )
     }
 
-    private func launchTextTranslate(frontApp: NSRunningApplication?, anchorPoint: NSPoint, allowToggleClose: Bool) {
+    private func launchTextTranslate(
+        frontApp: NSRunningApplication?,
+        ownSelectedText: String?,
+        anchorPoint: NSPoint,
+        allowToggleClose: Bool
+    ) {
         guard activeSession == nil, activeLongShot == nil, !isCapturing else { return }
         selectionBubbleController.dismissImmediate()
         if allowToggleClose,
@@ -382,6 +398,10 @@ extension AppController {
            loaded.window?.isKeyWindow == true,
            frontApp == nil {
             loaded.closeWindow()
+            return
+        }
+        if let text = ownSelectedText {
+            textTranslateController.present(initialText: text, anchorPoint: anchorPoint)
             return
         }
         // 上一次取词与剪贴板还原还没结束（连按快捷键、按键自动重复）时忽略这次触发
@@ -396,6 +416,43 @@ extension AppController {
                 anchorPoint: anchorPoint
             )
         }
+    }
+
+    /// 读取 MSnip 自家窗口与无焦点干扰桌面贴图上的选中文字：
+    /// - 贴图（`.nonactivatingPanel`）处于键盘焦点时即使外部应用仍在最前也优先取贴图实况文本选区；
+    /// - MSnip 在最前时取 OCR / 公式 / 历史预览等窗口的焦点文本框或可见实况文本选区，跳过设置窗与单行输入框。
+    private func captureOwnWindowSelectedText(externalFrontApp: NSRunningApplication?) -> String? {
+        guard let window = NSApp.keyWindow, window.isVisible else { return nil }
+        if let pin = window as? PinWindow {
+            let live = pin.pinContentView.liveTextView
+            guard !live.isHiddenOrHasHiddenAncestor, live.hasSelection else { return nil }
+            let txt = live.selectedText
+            return txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : txt
+        }
+        guard externalFrontApp == nil else { return nil }
+        if settingsSlot.loaded?.window === window || textTranslateSlot.loaded?.window === window {
+            return nil
+        }
+        if let textView = window.firstResponder as? NSTextView,
+           !textView.isFieldEditor,
+           !textView.isHiddenOrHasHiddenAncestor,
+           let selected = TextTranslationPipeline.extractSelectedSubstring(from: textView.string, nsRange: textView.selectedRange()) {
+            return selected
+        }
+        return window.contentView.flatMap(Self.visibleLiveTextSelection)
+    }
+
+    private static func visibleLiveTextSelection(in view: NSView) -> String? {
+        guard !view.isHidden else { return nil }
+        if let live = view as? LiveTextImageView {
+            guard live.hasSelection else { return nil }
+            let txt = live.selectedText
+            return txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : txt
+        }
+        for sub in view.subviews {
+            if let hit = visibleLiveTextSelection(in: sub) { return hit }
+        }
+        return nil
     }
     @objc func startTranslateReplace(_ sender: Any? = nil) {
         let fromMenu = (sender is NSMenuItem)

@@ -4,14 +4,36 @@ import Foundation
 
 /// 主线程三层无感剪贴板动态投影控制器：
 /// - 第 1 层（App 级，零权限）：独立终端自动附带临时 PNG 路径，访达自动附带文件 URL，普通应用保持纯净图像；
-/// - 第 2a 层（编辑器 AX 焦点级）：仅当剪贴板归 MSnip 截图所有且前台是编辑器/IDE 时，被动探测焦点切换，
-///   命中内置终端立即投影路径，切回 AI 聊天框/Markdown/代码区立即还原纯净图像；
+/// - 第 2a 层（编辑器 AX 焦点级）：仅当剪贴板归 MSnip 截图所有且前台是编辑器/IDE 时，在专用后台队列异步探测焦点切换，
+///   命中内置终端立即投影路径，切回 AI 聊天框/Markdown/代码区立即还原纯净图像（主线程零 AX IPC，杜绝与剪贴板 Promise 互锁）；
 /// - 第 2b 层（不透明 Electron/GPUI 编辑器消费探针）：以纯净图像优先粘贴，AI 聊天框/Markdown 消费 PNG 后零干扰结束；
-///   内置终端忽略 PNG（120ms 未消费）时自动升格路径并补发一次带标记 `⌘V`，随后 220ms 自动回落纯净图像；
+///   内置终端忽略 PNG（120ms 未消费）时异步复核焦点后升格路径并补发一次带标记 `⌘V`，随后 220ms 自动回落纯净图像；
 /// - 一旦用户在任意应用复制新内容（`changeCount` 变化），立即释放图像引用并销毁所有监听句柄，严格保持零驻留。
 @MainActor
 public final class SmartClipboardProjectionManager {
     public static let shared = SmartClipboardProjectionManager()
+
+    private static let axProbeQueue = DispatchQueue(
+        label: "top.xy.msnip.editor-focus-probe",
+        qos: .userInteractive
+    )
+
+    private final class ProbeGeneration: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: UInt64 = 0
+
+        @discardableResult
+        func advance() -> UInt64 {
+            lock.withLock {
+                value &+= 1
+                return value
+            }
+        }
+
+        func isCurrent(_ token: UInt64) -> Bool {
+            lock.withLock { value == token }
+        }
+    }
 
     public var isAdaptiveEnabled: Bool = true {
         didSet {
@@ -42,6 +64,7 @@ public final class SmartClipboardProjectionManager {
     private var pendingRevertWork: DispatchWorkItem?
     private var pendingProbeRefresh: DispatchWorkItem?
     private var pendingOwnershipCheck: DispatchWorkItem?
+    private let focusProbeGeneration = ProbeGeneration()
     private var observerRegistered = false
 
     private init() {}
@@ -61,11 +84,14 @@ public final class SmartClipboardProjectionManager {
             return
         }
 
-        let state = resolveTargetState(for: effectiveFrontmostApp())
+        let state = resolveImmediateTargetState(for: effectiveFrontmostApp())
         activeEditorPID = state.editorPID
-        activeEditorFocus = state.focus
+        activeEditorFocus = .indeterminate
         syncEditorMonitor(forPID: state.editorPID)
         writeProjection(mode: state.mode, transient: false, attachProbe: state.editorPID > 0 && state.mode == .imageOnly)
+        if state.editorPID > 0 {
+            refreshEditorFocusAsync(forPID: state.editorPID)
+        }
     }
 
     public func clearTrackedState() {
@@ -131,14 +157,17 @@ public final class SmartClipboardProjectionManager {
         if let bid = app?.bundleIdentifier, bid == Bundle.main.bundleIdentifier { return }
 
         cancelPendingTasks()
-        let state = resolveTargetState(for: app)
+        let state = resolveImmediateTargetState(for: app)
         activeEditorPID = state.editorPID
-        activeEditorFocus = state.focus
+        activeEditorFocus = .indeterminate
         syncEditorMonitor(forPID: state.editorPID)
 
         let needsProbe = state.editorPID > 0 && state.mode == .imageOnly
         if state.mode != lastMode || (needsProbe && currentProbe == nil) {
             writeProjection(mode: state.mode, transient: true, attachProbe: needsProbe)
+        }
+        if state.editorPID > 0 {
+            refreshEditorFocusAsync(forPID: state.editorPID)
         }
     }
 
@@ -146,13 +175,7 @@ public final class SmartClipboardProjectionManager {
         guard isActiveEditorContext(pid: activeEditorPID) else { return }
         pendingPasteFallback?.cancel(); pendingPasteFallback = nil
         pendingRevertWork?.cancel(); pendingRevertWork = nil
-
-        let focus = EditorTerminalFocusDetector.detectFocusedTarget(pid: activeEditorPID)
-        activeEditorFocus = focus
-        let nextMode: ClipboardProjectionMode = (focus == .terminal) ? .terminalImageAndPath : .imageOnly
-        if nextMode != lastMode {
-            writeProjection(mode: nextMode, transient: true, attachProbe: nextMode == .imageOnly)
-        }
+        refreshEditorFocusAsync(forPID: activeEditorPID)
     }
 
     private func handleEditorCommandVPressed() {
@@ -163,14 +186,12 @@ public final class SmartClipboardProjectionManager {
             return
         }
 
-        // 在 ⌘V 瞬间再做一次 <1ms 被动 AX 复核：明确命中编辑区/AI 聊天框则绝不补路径
-        let liveFocus = EditorTerminalFocusDetector.detectFocusedTarget(pid: activeEditorPID)
-        activeEditorFocus = liveFocus
-        guard liveFocus != .nonTerminalInput, let probe = currentProbe, !probe.wasImageRequested else { return }
+        // 绝不在 ⌘V 瞬间于主线程同步调用 AX IPC，否则目标编辑器等剪贴板 Promise 时会与 MSnip 主线程形成 AB-BA 死锁
+        guard let probe = currentProbe, !probe.wasImageRequested else { return }
 
         let targetPID = activeEditorPID
         let expectedCount = trackedChangeCount
-        let waitSeconds: TimeInterval = (liveFocus == .terminal) ? 0.045 : 0.12
+        let waitSeconds: TimeInterval = (activeEditorFocus == .terminal) ? 0.045 : 0.12
 
         pendingPasteFallback = scheduleDelayed(replacing: pendingPasteFallback, after: waitSeconds) { [weak self] in
             guard let self else { return }
@@ -180,9 +201,20 @@ public final class SmartClipboardProjectionManager {
                   self.lastMode == .imageOnly,
                   !probe.wasImageRequested else { return }
 
-            self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false)
-            EditorPasteMonitor.postSyntheticCommandV()
-            if liveFocus == .indeterminate { self.scheduleOpaqueEditorRevert(expectedPID: targetPID) }
+            self.requestAsyncFocusProbe(forPID: targetPID) { [weak self] liveFocus in
+                guard let self,
+                      self.isActiveEditorContext(pid: targetPID),
+                      self.trackedChangeCount == expectedCount,
+                      self.lastMode == .imageOnly,
+                      !probe.wasImageRequested else { return }
+
+                self.activeEditorFocus = liveFocus
+                guard liveFocus != .nonTerminalInput else { return }
+
+                self.writeProjection(mode: .terminalImageAndPath, transient: true, attachProbe: false)
+                EditorPasteMonitor.postSyntheticCommandV()
+                if liveFocus == .indeterminate { self.scheduleOpaqueEditorRevert(expectedPID: targetPID) }
+            }
         }
     }
 
@@ -211,8 +243,14 @@ public final class SmartClipboardProjectionManager {
             guard let self else { return }
             self.pendingRevertWork = nil
             guard self.isActiveEditorContext(pid: expectedPID), self.lastMode == .terminalImageAndPath else { return }
-            guard EditorTerminalFocusDetector.detectFocusedTarget(pid: expectedPID) != .terminal else { return }
-            self.writeProjection(mode: .imageOnly, transient: true, attachProbe: true)
+            self.requestAsyncFocusProbe(forPID: expectedPID) { [weak self] liveFocus in
+                guard let self,
+                      self.isActiveEditorContext(pid: expectedPID),
+                      self.lastMode == .terminalImageAndPath else { return }
+                self.activeEditorFocus = liveFocus
+                guard liveFocus != .terminal else { return }
+                self.writeProjection(mode: .imageOnly, transient: true, attachProbe: true)
+            }
         }
     }
 
@@ -223,17 +261,45 @@ public final class SmartClipboardProjectionManager {
         return activeEditorPID == pid && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
 
-    private func resolveTargetState(
+    private func resolveImmediateTargetState(
         for app: NSRunningApplication?
-    ) -> (mode: ClipboardProjectionMode, editorPID: pid_t, focus: EditorFocusClassification) {
+    ) -> (mode: ClipboardProjectionMode, editorPID: pid_t) {
         let bundleID = app?.bundleIdentifier
-        guard isAdaptiveEnabled else { return (.imageOnly, 0, .indeterminate) }
+        guard isAdaptiveEnabled else { return (.imageOnly, 0) }
         if ClipboardTerminalAdapter.isEditorBundleID(bundleID), let pid = app?.processIdentifier, pid > 0 {
-            let focus = EditorTerminalFocusDetector.detectFocusedTarget(pid: pid)
-            let mode = ClipboardTerminalAdapter.projectionMode(forBundleID: bundleID, adaptiveEnabled: true, editorFocus: focus)
-            return (mode, pid, focus)
+            return (.imageOnly, pid)
         }
-        return (ClipboardTerminalAdapter.projectionMode(forBundleID: bundleID, adaptiveEnabled: true), 0, .indeterminate)
+        return (ClipboardTerminalAdapter.projectionMode(forBundleID: bundleID, adaptiveEnabled: true), 0)
+    }
+
+    private func refreshEditorFocusAsync(forPID targetPID: pid_t) {
+        requestAsyncFocusProbe(forPID: targetPID) { [weak self] focus in
+            guard let self, self.isActiveEditorContext(pid: targetPID) else { return }
+            self.activeEditorFocus = focus
+            let nextMode: ClipboardProjectionMode = (focus == .terminal) ? .terminalImageAndPath : .imageOnly
+            if nextMode != self.lastMode {
+                self.writeProjection(mode: nextMode, transient: true, attachProbe: nextMode == .imageOnly)
+            }
+        }
+    }
+
+    private func requestAsyncFocusProbe(
+        forPID pid: pid_t,
+        onComplete: @escaping @MainActor (EditorFocusClassification) -> Void
+    ) {
+        let generation = focusProbeGeneration
+        let token = generation.advance()
+        Self.axProbeQueue.async {
+            guard generation.isCurrent(token) else { return }
+            let focus = EditorTerminalFocusDetector.detectFocusedTarget(pid: pid)
+            guard generation.isCurrent(token) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard generation.isCurrent(token) else { return }
+                    onComplete(focus)
+                }
+            }
+        }
     }
 
     private func writeProjection(mode: ClipboardProjectionMode, transient: Bool, attachProbe: Bool) {
@@ -288,6 +354,7 @@ public final class SmartClipboardProjectionManager {
     }
 
     private func cancelPendingTasks() {
+        focusProbeGeneration.advance()
         pendingPasteFallback?.cancel(); pendingPasteFallback = nil
         pendingRevertWork?.cancel(); pendingRevertWork = nil
         pendingProbeRefresh?.cancel(); pendingProbeRefresh = nil

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import Carbon
 import CoreGraphics
@@ -264,6 +265,49 @@ func testMilestone3To5Features() {
     check(!probe.wasImageRequested && probeFired.value == nil, "目标应用未读取图像前消费探针应保持未触发状态")
     _ = probePB.data(forType: .png)
     check(probe.wasImageRequested && probeFired.value == true, "目标应用读取 PNG 后消费探针应立即感知并回调")
+
+    check(
+        EditorTerminalFocusDetector.axMessagingTimeout > 0 && EditorTerminalFocusDetector.axMessagingTimeout <= 0.05,
+        "编辑器 AX 探测超时应控制在 50ms 以内，防止阻塞主线程或触发系统 6s 默认超时"
+    )
+    check(
+        EditorTerminalFocusDetector.detectFocusedTarget(pid: 0) == .indeterminate
+            && EditorTerminalFocusDetector.detectFocusedTarget(pid: -1) == .indeterminate,
+        "无效 PID 的焦点探测应立即返回 .indeterminate"
+    )
+    var unsupportedErr = AXError.attributeUnsupported
+    if let axErrPlaceholder = AXValueCreate(.axError, &unsupportedErr) {
+        let batchedValues: [AnyObject] = [
+            "AXTextArea" as CFString,
+            axErrPlaceholder,
+            axErrPlaceholder,
+            axErrPlaceholder,
+            axErrPlaceholder,
+            ["xterm-helper-textarea"] as CFArray,
+            "Terminal 1, zsh" as CFString,
+            axErrPlaceholder,
+            axErrPlaceholder
+        ]
+        if let parsed = EditorTerminalFocusDetector.parseBatchedNode(batchedValues) {
+            check(
+                parsed.snapshot.role == "AXTextArea"
+                    && parsed.snapshot.domClasses == ["xterm-helper-textarea"]
+                    && parsed.snapshot.description == "Terminal 1, zsh"
+                    && parsed.snapshot.subrole.isEmpty
+                    && parsed.parent == nil
+                    && EditorTerminalFocusDetector.classifyFocusChain([parsed.snapshot]) == .terminal,
+                "批量 AX 属性解析应兼容可选属性缺失占位并准确识别终端节点"
+            )
+        } else {
+            check(false, "有效的 9 项批量 AX 属性数组不应返回 nil")
+        }
+    } else {
+        check(false, "构造 AXError 占位值不应失败")
+    }
+    check(
+        EditorTerminalFocusDetector.parseBatchedNode(["AXTextArea" as CFString]) == nil,
+        "残缺的批量 AX 属性数组应返回 nil 以提前中止回溯"
+    )
 
     // 8) 录屏交互回显快速探测 hasActiveVisuals 与 MP4 零拷贝 CVPixelBuffer 直通单测
     let comp = RecordingOverlayCompositor(isEnabled: true)

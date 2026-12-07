@@ -112,6 +112,7 @@ public final class EditorPasteMonitor {
             return
         }
         let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, EditorTerminalFocusDetector.axMessagingTimeout)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let err = AXObserverAddNotification(observer, appEl, kAXFocusedUIElementChangedNotification as CFString, refcon)
         guard err == .success || err == .notificationAlreadyRegistered else {
@@ -243,6 +244,23 @@ public struct AXNodeSnapshot: Equatable, Sendable {
 
 /// 编辑器内部终端焦点探测器（纯被动只读 AX 查询：绝不写入 AXEnhancedUserInterface，避免触发 VS Code 屏幕阅读器模式）
 public enum EditorTerminalFocusDetector {
+    /// 单次 AX IPC 消息超时（秒），避免目标编辑器主线程繁忙或等待剪贴板时触发系统默认 6 秒卡死
+    public static let axMessagingTimeout: Float = 0.04
+    private static let maxTraversalDepth = 8
+    /// 后台单次祖先链探测总预算（秒）：已在后台队列执行，不阻塞主线程，适当留足余量减少重负载 IDE 误超时
+    private static let totalProbeBudget: CFAbsoluteTime = 0.12
+    private static let nodeAttributeNames: [String] = [
+        kAXRoleAttribute,
+        kAXSubroleAttribute,
+        kAXRoleDescriptionAttribute,
+        kAXIdentifierAttribute,
+        "AXDOMIdentifier",
+        "AXDOMClassList",
+        kAXDescriptionAttribute,
+        kAXTitleAttribute,
+        kAXParentAttribute
+    ]
+
     private static let strongTerminalClasses: Set<String> = """
     xterm-helper-textarea xterm xterm-screen xterm-viewport terminal-wrapper terminal-outer-container \
     integrated-terminal terminal-widget terminal-instance terminal-input pty-terminal
@@ -276,7 +294,9 @@ public enum EditorTerminalFocusDetector {
     /// 被动读取指定编辑器进程当前的焦点控件及其祖先链（在 AXWindow 之前停止，防止窗口文件名干扰）
     public static func detectFocusedTarget(pid: pid_t) -> EditorFocusClassification {
         guard AXIsProcessTrusted(), pid > 0 else { return .indeterminate }
+        let deadline = CFAbsoluteTimeGetCurrent() + totalProbeBudget
         let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, axMessagingTimeout)
         var focusedRef: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedRef)
         guard err == .success, let rawFocused = focusedRef else { return .indeterminate }
@@ -285,18 +305,48 @@ public enum EditorTerminalFocusDetector {
 
         var chain: [AXNodeSnapshot] = []
         var current: AXUIElement? = focusedEl
-        for _ in 0..<8 {
+        var interrupted = false
+        for _ in 0..<maxTraversalDepth {
             guard let el = current else { break }
-            let snap = snapshot(of: el)
+            if CFAbsoluteTimeGetCurrent() >= deadline {
+                interrupted = true
+                break
+            }
+            guard let (snap, parent) = readNodeAndParent(of: el) else {
+                interrupted = true
+                break
+            }
             if snap.role == "AXWindow" || snap.role == "AXApplication" { break }
             chain.append(snap)
-            current = parentElement(of: el)
+            current = parent
         }
-        return classifyFocusChain(chain)
+        return classifyFocusChain(chain, isComplete: !interrupted)
     }
 
-    /// 纯函数语义判定：根据焦点控件及其祖先快照判断当前是否位于编辑器内置终端
-    public static func classifyFocusChain(_ nodes: [AXNodeSnapshot]) -> EditorFocusClassification {
+    /// 将 `AXUIElementCopyMultipleAttributeValues` 返回的 9 项结果数组解析为节点快照与父节点
+    public static func parseBatchedNode(_ rawValues: [AnyObject]) -> (snapshot: AXNodeSnapshot, parent: AXUIElement?)? {
+        guard rawValues.count == nodeAttributeNames.count else { return nil }
+        let snap = AXNodeSnapshot(
+            role: (rawValues[0] as? String) ?? "",
+            subrole: (rawValues[1] as? String) ?? "",
+            roleDescription: (rawValues[2] as? String) ?? "",
+            identifier: (rawValues[3] as? String) ?? "",
+            domIdentifier: (rawValues[4] as? String) ?? "",
+            domClasses: (rawValues[5] as? [String]) ?? [],
+            description: (rawValues[6] as? String) ?? "",
+            title: (rawValues[7] as? String) ?? ""
+        )
+        let rawParent = rawValues[8]
+        let parent = (CFGetTypeID(rawParent) == AXUIElementGetTypeID())
+            ? unsafeBitCast(rawParent, to: AXUIElement.self)
+            : nil
+        return (snap, parent)
+    }
+
+    /// 纯函数语义判定：根据焦点控件及其祖先快照判断当前是否位于编辑器内置终端。
+    /// `isComplete` 为 `false` 表示祖先链遍历因超时或 IPC 错误提前中断：若前缀已命中强信号仍可直接判定，
+    /// 否则退回 `.indeterminate`，避免把位于更高祖先层的终端误判为 `.nonTerminalInput`。
+    public static func classifyFocusChain(_ nodes: [AXNodeSnapshot], isComplete: Bool = true) -> EditorFocusClassification {
         guard let focused = nodes.first else { return .indeterminate }
 
         // 1) 焦点自身具备强终端 DOM 类名或开发标识 -> 立即命中终端
@@ -324,8 +374,9 @@ public enum EditorTerminalFocusDetector {
             if hasStrongNonTerminalContainerSignal(ancestor) { return .nonTerminalInput }
         }
 
-        // 5) 焦点是明确带元数据的普通文本输入控件且整条祖先链均无终端信号 -> 非终端；否则视为不透明（交由 2b 探针兜底）
-        if (focused.role == "AXTextField" || focused.role == "AXTextArea") && focused.hasMetadata {
+        // 5) 焦点是明确带元数据的普通文本输入控件且祖先链完整遍历无中断、均无终端信号 -> 非终端；
+        //    否则视为不透明（交由 2b 探针兜底，避免因超时/错误截断祖先链而误杀高层终端容器）
+        if isComplete, (focused.role == "AXTextField" || focused.role == "AXTextArea") && focused.hasMetadata {
             return .nonTerminalInput
         }
         return .indeterminate
@@ -418,38 +469,17 @@ public enum EditorTerminalFocusDetector {
 
     // MARK: - Passive AX Readers
 
-    private static func snapshot(of el: AXUIElement) -> AXNodeSnapshot {
-        AXNodeSnapshot(
-            role: stringAttr(el, kAXRoleAttribute),
-            subrole: stringAttr(el, kAXSubroleAttribute),
-            roleDescription: stringAttr(el, kAXRoleDescriptionAttribute),
-            identifier: stringAttr(el, kAXIdentifierAttribute),
-            domIdentifier: stringAttr(el, "AXDOMIdentifier"),
-            domClasses: stringArrayAttr(el, "AXDOMClassList"),
-            description: stringAttr(el, kAXDescriptionAttribute),
-            title: stringAttr(el, kAXTitleAttribute)
+    private static func readNodeAndParent(of el: AXUIElement) -> (snapshot: AXNodeSnapshot, parent: AXUIElement?)? {
+        // AXUIElement 超时不继承到子元素，必须逐个设置以防止卡死在慢响应控件上
+        AXUIElementSetMessagingTimeout(el, axMessagingTimeout)
+        var valuesRef: CFArray?
+        let err = AXUIElementCopyMultipleAttributeValues(
+            el,
+            nodeAttributeNames as CFArray,
+            AXCopyMultipleAttributeOptions(rawValue: 0),
+            &valuesRef
         )
-    }
-
-    private static func stringAttr(_ el: AXUIElement, _ attr: String) -> String {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &value) == .success,
-              let str = value as? String else { return "" }
-        return str
-    }
-
-    private static func stringArrayAttr(_ el: AXUIElement, _ attr: String) -> [String] {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, attr as CFString, &value) == .success,
-              let arr = value as? [String] else { return [] }
-        return arr
-    }
-
-    private static func parentElement(of el: AXUIElement) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXParentAttribute as CFString, &value) == .success,
-              let raw = value,
-              CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
-        return unsafeBitCast(raw, to: AXUIElement.self)
+        guard err == .success, let rawValues = valuesRef as? [AnyObject] else { return nil }
+        return parseBatchedNode(rawValues)
     }
 }

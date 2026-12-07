@@ -308,6 +308,16 @@ func testMilestone3To5Features() {
         EditorTerminalFocusDetector.parseBatchedNode(["AXTextArea" as CFString]) == nil,
         "残缺的批量 AX 属性数组应返回 nil 以提前中止回溯"
     )
+    // 祖先链因超时/错误中断时，弱元数据文本控件不可误判为 .nonTerminalInput，但强信号仍应直接命中
+    let genericTextArea = AXNodeSnapshot(role: "AXTextArea", identifier: "generic-input")
+    let strongCodeEditor = AXNodeSnapshot(role: "AXTextArea", domClasses: ["monaco-editor"])
+    check(
+        EditorTerminalFocusDetector.classifyFocusChain([genericTextArea], isComplete: true) == .nonTerminalInput
+            && EditorTerminalFocusDetector.classifyFocusChain([genericTextArea], isComplete: false) == .indeterminate
+            && EditorTerminalFocusDetector.classifyFocusChain([strongCodeEditor], isComplete: false) == .nonTerminalInput,
+        "祖先链提前中断时仅放行强信号，普通弱元数据文本控件应回退 .indeterminate"
+    )
+    MainActor.assumeIsolated { testAsyncEditorClipboardProjectionStateMachine(sampleImage: src2x) }
 
     // 8) 录屏交互回显快速探测 hasActiveVisuals 与 MP4 零拷贝 CVPixelBuffer 直通单测
     let comp = RecordingOverlayCompositor(isEnabled: true)
@@ -570,4 +580,134 @@ private func runAsyncSync<T: Sendable>(_ operation: @escaping @Sendable () async
     }
     sem.wait()
     return box.value!
+}
+
+@MainActor
+private final class MockClipboardProjectionDriver: ClipboardProjectionDriver {
+    var frontmostPID: pid_t = 4242
+    var changeCount: Int = 100
+    var writtenModes: [ClipboardProjectionMode] = []
+    var syntheticCommandVCount = 0
+    var pendingProbes: [@MainActor (EditorFocusClassification) -> Void] = []
+    var scheduledItems: [(delay: TimeInterval, work: DispatchWorkItem)] = []
+
+    func isEditorFrontmost(pid: pid_t) -> Bool { pid == frontmostPID }
+    func pasteboardChangeCount() -> Int { changeCount }
+
+    func writeProjection(mode: ClipboardProjectionMode, transient: Bool, probe: ClipboardConsumptionProbe?) -> Int {
+        changeCount += 1
+        writtenModes.append(mode)
+        return changeCount
+    }
+
+    func postSyntheticCommandV() { syntheticCommandVCount += 1 }
+
+    func startAsyncFocusProbe(pid: pid_t, completion: @escaping @MainActor (EditorFocusClassification) -> Void) {
+        pendingProbes.append(completion)
+    }
+
+    func scheduleDelay(_ seconds: TimeInterval, action: @escaping @MainActor () -> Void) -> DispatchWorkItem {
+        let work = DispatchWorkItem { MainActor.assumeIsolated { action() } }
+        scheduledItems.append((seconds, work))
+        return work
+    }
+
+    func resolveLatestProbe(_ focus: EditorFocusClassification) {
+        guard !pendingProbes.isEmpty else { return }
+        let fn = pendingProbes.removeLast()
+        fn(focus)
+    }
+
+    func fireNextTimer() {
+        while !scheduledItems.isEmpty {
+            let item = scheduledItems.removeFirst()
+            if !item.work.isCancelled {
+                item.work.perform()
+                return
+            }
+        }
+    }
+}
+
+@MainActor
+private func testAsyncEditorClipboardProjectionStateMachine(sampleImage: CGImage) {
+    let editorPID: pid_t = 4242
+    let editorBID = "com.google.antigravity"
+
+    // 1) 切进内置终端后在异步探测返回前立刻按 ⌘V：探测命中终端时应升格路径并补发 1 次合成 ⌘V，不吞首贴
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        check(mgr.currentProjectionMode == .imageOnly && drv.pendingProbes.count == 1, "切入编辑器应先投影纯净图像并启动异步探测")
+        mgr.driveEditorCommandV()
+        drv.resolveLatestProbe(.terminal)
+        check(mgr.currentProjectionMode == .terminalImageAndPath && drv.syntheticCommandVCount == 1,
+              "切进内置终端后立即按 ⌘V，后台探测命中终端应立刻补发一次合成 ⌘V")
+        drv.fireNextTimer()
+        check(drv.syntheticCommandVCount == 1, "已由异步探测补发的首次粘贴不应再被 120ms 兜底重复粘贴")
+    }
+
+    // 2) 离开终端切回代码区：焦点变化瞬间应立即撤掉旧路径，避免立即按 ⌘V 把路径插进源码
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        drv.resolveLatestProbe(.terminal)
+        check(mgr.currentProjectionMode == .terminalImageAndPath, "终端焦点确认后应处于路径投影模式")
+        mgr.driveEditorFocusChanged()
+        check(mgr.currentProjectionMode == .imageOnly, "离开终端收到焦点变更时应同步撤掉旧路径并回到纯净图像")
+        mgr.driveEditorCommandV()
+        drv.resolveLatestProbe(.nonTerminalInput)
+        drv.fireNextTimer()
+        check(mgr.currentProjectionMode == .imageOnly && drv.syntheticCommandVCount == 0,
+              "切回代码区后即使立即按 ⌘V 也绝不应把截图路径插进源码")
+    }
+
+    // 3) 已确认处于普通输入框时按 ⌘V，若 120ms 后的后台 AX 复核超时（.indeterminate）绝不补贴路径
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        drv.resolveLatestProbe(.nonTerminalInput)
+        mgr.driveEditorCommandV()
+        drv.fireNextTimer()
+        drv.resolveLatestProbe(.indeterminate)
+        check(mgr.currentProjectionMode == .imageOnly && drv.syntheticCommandVCount == 0 && mgr.currentEditorFocus == .nonTerminalInput,
+              "已确认普通输入框的 AX 复核超时应保持 .nonTerminalInput 且绝不补贴路径")
+    }
+
+    // 4) 120ms 兜底进入后台复核飞行途中，用户按 ⌘C / ⌘X 应立即取消该补粘贴复核
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        drv.resolveLatestProbe(.indeterminate)
+        mgr.driveEditorCommandV()
+        drv.fireNextTimer() // 120ms 计时器触发，发起飞行中的后台复核探测
+        check(drv.pendingProbes.count == 1, "120ms 兜底应发起后台复核探测")
+        mgr.driveEditorCopyOrCut()
+        drv.resolveLatestProbe(.terminal)
+        check(mgr.currentProjectionMode == .imageOnly && drv.syntheticCommandVCount == 0,
+              "复制或剪切应立即取消正在飞行的补粘贴复核，绝不覆写剪贴板或补发 ⌘V")
+    }
+
+    // 5) 剪贴板借用打断正在飞行的路径回落复核时，归还后仍应恢复并完成路径回落
+    do {
+        let drv = MockClipboardProjectionDriver()
+        let mgr = SmartClipboardProjectionManager(testDriver: drv)
+        mgr.driveEditorActivated(pid: editorPID, bundleID: editorBID, image: sampleImage)
+        drv.resolveLatestProbe(.indeterminate)
+        mgr.driveEditorCommandV()
+        drv.fireNextTimer() // 120ms 兜底
+        drv.resolveLatestProbe(.indeterminate) // 升格路径、补发 ⌘V 并挂起 220ms 回落
+        check(mgr.currentProjectionMode == .terminalImageAndPath && drv.syntheticCommandVCount == 1, "不透明编辑器兜底应升格路径并挂起回落")
+        drv.fireNextTimer() // 220ms 计时器触发，进入飞行中的回落复核探测
+        check(drv.pendingProbes.count == 1, "220ms 回落计时器触发后应进入异步复核阶段")
+        check(mgr.beginTransientPasteboardBorrow(), "借用剪贴板应识别当前归属权")
+        mgr.endTransientPasteboardBorrow(restoreOwnedProjection: true)
+        drv.fireNextTimer() // 归还后重新调度的 220ms 回落计时器
+        drv.resolveLatestProbe(.indeterminate)
+        check(mgr.currentProjectionMode == .imageOnly, "剪贴板借用结束后应恢复未完成的路径回落并回到纯净图像")
+    }
 }

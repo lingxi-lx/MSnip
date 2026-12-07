@@ -245,9 +245,10 @@ public struct AXNodeSnapshot: Equatable, Sendable {
 /// 编辑器内部终端焦点探测器（纯被动只读 AX 查询：绝不写入 AXEnhancedUserInterface，避免触发 VS Code 屏幕阅读器模式）
 public enum EditorTerminalFocusDetector {
     /// 单次 AX IPC 消息超时（秒），避免目标编辑器主线程繁忙或等待剪贴板时触发系统默认 6 秒卡死
-    public static let axMessagingTimeout: Float = 0.03
+    public static let axMessagingTimeout: Float = 0.04
     private static let maxTraversalDepth = 8
-    private static let totalProbeBudget: CFAbsoluteTime = 0.06
+    /// 后台单次祖先链探测总预算（秒）：已在后台队列执行，不阻塞主线程，适当留足余量减少重负载 IDE 误超时
+    private static let totalProbeBudget: CFAbsoluteTime = 0.12
     private static let nodeAttributeNames: [String] = [
         kAXRoleAttribute,
         kAXSubroleAttribute,
@@ -304,14 +305,22 @@ public enum EditorTerminalFocusDetector {
 
         var chain: [AXNodeSnapshot] = []
         var current: AXUIElement? = focusedEl
+        var interrupted = false
         for _ in 0..<maxTraversalDepth {
-            if CFAbsoluteTimeGetCurrent() >= deadline { break }
-            guard let el = current, let (snap, parent) = readNodeAndParent(of: el) else { break }
+            guard let el = current else { break }
+            if CFAbsoluteTimeGetCurrent() >= deadline {
+                interrupted = true
+                break
+            }
+            guard let (snap, parent) = readNodeAndParent(of: el) else {
+                interrupted = true
+                break
+            }
             if snap.role == "AXWindow" || snap.role == "AXApplication" { break }
             chain.append(snap)
             current = parent
         }
-        return classifyFocusChain(chain)
+        return classifyFocusChain(chain, isComplete: !interrupted)
     }
 
     /// 将 `AXUIElementCopyMultipleAttributeValues` 返回的 9 项结果数组解析为节点快照与父节点
@@ -334,8 +343,10 @@ public enum EditorTerminalFocusDetector {
         return (snap, parent)
     }
 
-    /// 纯函数语义判定：根据焦点控件及其祖先快照判断当前是否位于编辑器内置终端
-    public static func classifyFocusChain(_ nodes: [AXNodeSnapshot]) -> EditorFocusClassification {
+    /// 纯函数语义判定：根据焦点控件及其祖先快照判断当前是否位于编辑器内置终端。
+    /// `isComplete` 为 `false` 表示祖先链遍历因超时或 IPC 错误提前中断：若前缀已命中强信号仍可直接判定，
+    /// 否则退回 `.indeterminate`，避免把位于更高祖先层的终端误判为 `.nonTerminalInput`。
+    public static func classifyFocusChain(_ nodes: [AXNodeSnapshot], isComplete: Bool = true) -> EditorFocusClassification {
         guard let focused = nodes.first else { return .indeterminate }
 
         // 1) 焦点自身具备强终端 DOM 类名或开发标识 -> 立即命中终端
@@ -363,8 +374,9 @@ public enum EditorTerminalFocusDetector {
             if hasStrongNonTerminalContainerSignal(ancestor) { return .nonTerminalInput }
         }
 
-        // 5) 焦点是明确带元数据的普通文本输入控件且整条祖先链均无终端信号 -> 非终端；否则视为不透明（交由 2b 探针兜底）
-        if (focused.role == "AXTextField" || focused.role == "AXTextArea") && focused.hasMetadata {
+        // 5) 焦点是明确带元数据的普通文本输入控件且祖先链完整遍历无中断、均无终端信号 -> 非终端；
+        //    否则视为不透明（交由 2b 探针兜底，避免因超时/错误截断祖先链而误杀高层终端容器）
+        if isComplete, (focused.role == "AXTextField" || focused.role == "AXTextArea") && focused.hasMetadata {
             return .nonTerminalInput
         }
         return .indeterminate

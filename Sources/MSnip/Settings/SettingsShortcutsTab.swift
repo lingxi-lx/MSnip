@@ -410,7 +410,10 @@ extension TranslationSettingsWindow {
             if let combo = KeyCombo.from(event: event) {
                 let cfg = appConfigProvider?() ?? AppConfig(); let snap = shortcutAudit.snapshot
                 shortcutAudit.liveDetective.noteLocalKeyPressed(combo) {
-                    HotKeyConflictScanner.evaluate(combo: combo, for: nil, config: cfg, snapshot: snap, probeLiveExclusive: true)
+                    HotKeyConflictScanner.evaluate(
+                        combo: combo, for: nil, config: cfg, snapshot: snap,
+                        probeLiveExclusive: true, ignoreDefaultGuesses: true, excludeOwnBindings: true
+                    )
                 }
                 return true
             }
@@ -561,6 +564,18 @@ extension TranslationSettingsWindow {
                 self.hotKeyHintLabel.setTextWithTooltip(L("✓ 已一键为 %@ 项动作切换为零冲突组合键", pairs.count), color: GeekTheme.emerald)
                 self.refreshShortcutsPageUI()
             },
+            onDismissDefault: { [weak self] owner, combo in
+                guard let self else { return }
+                HotKeyConflictScanner.dismissDefaultHint(owner: owner, combo: combo)
+                _ = self.rescanHotKeyConflicts()
+                self.refreshShortcutsPageUI()
+            },
+            onRestoreDismissedDefaults: { [weak self] in
+                guard let self else { return }
+                HotKeyConflictScanner.restoreDismissedDefaultHints()
+                _ = self.rescanHotKeyConflicts()
+                self.refreshShortcutsPageUI()
+            },
             onToggleLiveProbe: { [weak self] in self?.toggleLiveHotKeyProbe() },
             onPopoverClosed: { [weak self] in self?.stopLiveHotKeyProbe(restoreHotKeys: true) }
         )
@@ -592,7 +607,15 @@ extension TranslationSettingsWindow {
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)
                 ToastHUD.show(message: L("⚠ %@ 存在冲突", combo.displayString), subtitle: hit.detailMessage)
             case .localKeyClean(let combo):
-                let entry = LiveProbeLogEntry(timeText: now, title: L("✓ 实测通过：%@ 可放心使用", combo.displayString), detail: L("未触发任何后台应用，且与 macOS 系统热键及通用快捷键均无冲突。"), color: GeekTheme.emerald, symbol: "checkmark.shield.fill")
+                let cleared = HotKeyConflictScanner.dismissMatchingDefaultHints(for: combo, in: self.shortcutAudit.snapshot)
+                if cleared > 0 {
+                    _ = self.rescanHotKeyConflicts()
+                    self.refreshShortcutsPageUI()
+                }
+                let detail = cleared > 0
+                    ? L("未触发任何后台应用，已同步消除 %@ 条对应默认参考预警。", cleared)
+                    : L("未触发任何后台应用，且与 macOS 系统热键及通用快捷键均无冲突。")
+                let entry = LiveProbeLogEntry(timeText: now, title: L("✓ 实测通过：%@ 可放心使用", combo.displayString), detail: detail, color: GeekTheme.emerald, symbol: "checkmark.shield.fill")
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)
                 ToastHUD.show(message: L("✓ 实测通过：%@ 未被其他应用占用", combo.displayString))
             case .timedOut:

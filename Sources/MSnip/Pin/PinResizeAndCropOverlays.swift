@@ -477,6 +477,7 @@ final class PinCropOverlayView: NSView {
 extension PinWindow {
     @objc func beginCropEditing() {
         guard cropOverlay == nil, editorCanvas == nil, !isClickThrough else { return }
+        resetPointerClickState()
         cancelPendingLiveTextDwell()
         pinContentView.liveTextView.clearSelection()
         pinContentView.isAnnotating = true

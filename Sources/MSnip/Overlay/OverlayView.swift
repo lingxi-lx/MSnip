@@ -358,6 +358,12 @@ extension OverlayView {
 
     /// 纯 GPU 刷新暗化遮罩四边图层、自动吸附边框、尺寸胶囊与快捷键提示卡（零 CPU 全屏位图重绘）
     func syncGPUChromeLayers() {
+        syncSnapOverlayLayersOnly()
+        syncShortcutTipsView()
+    }
+
+    /// 120Hz 弹簧滑行帧专用极速通道：仅更新四边暗化遮罩、蓝框与尺寸胶囊位置，跳过快捷键提示卡重算
+    func syncSnapOverlayLayersOnly() {
         let hideAllForCaliper = (selection == nil && caliperActive)
         let activeRadius = (selection != nil && cornerRadiusPt > 0.5)
             ? min(cornerRadiusPt, min(selection!.width, selection!.height) * 0.5)
@@ -366,23 +372,36 @@ extension OverlayView {
         let showGPUDim = !hideAllForCaliper && activeRadius <= 0.5
         let showSnapBorder = !hideAllForCaliper && (selection == nil) && (hoveredAutoRect != nil)
         let borderCol = (isRecordingMode ? MSnipUITheme.danger : MSnipUITheme.accent).withAlphaComponent(0.95).cgColor
-        dimSnapView.update(highlightRect: highlightRect, showDim: showGPUDim, showSnapBorder: showSnapBorder, borderColor: borderCol)
+        dimSnapView.update(highlightRect: highlightRect, showDim: showGPUDim, showSnapBorder: showSnapBorder, borderColor: borderCol, scale: snapshot.scaleFactor)
 
+        let topMargin = max(8, snapshot.screen.safeAreaInsets.top + 4)
         if hideAllForCaliper {
-            hudPillView.update(text: nil, anchorRect: nil, containerBounds: bounds)
+            hudPillView.update(primary: nil, anchorRect: nil, containerBounds: bounds)
         } else if let sel = selection, sel.width >= 1, sel.height >= 1 {
-            hudPillView.update(text: selectionHudText(for: sel, cornerRadius: activeRadius), anchorRect: sel, containerBounds: bounds)
+            let hud = selectionHudText(for: sel, cornerRadius: activeRadius)
+            hudPillView.update(primary: hud.primary, detail: hud.detail, anchorRect: sel,
+                               containerBounds: bounds, avoidRects: hudAvoidRects(), topMargin: topMargin)
         } else if let target = hoveredAutoRect {
             let disp = autoSnap.displayedRect ?? target
-            hudPillView.update(text: autoSnapHudText(for: target), anchorRect: disp, containerBounds: bounds)
+            let hud = autoSnapHudText(for: target)
+            hudPillView.update(primary: hud.primary, detail: hud.detail, anchorRect: disp,
+                               containerBounds: bounds, topMargin: topMargin)
         } else {
-            hudPillView.update(text: nil, anchorRect: nil, containerBounds: bounds)
+            hudPillView.update(primary: nil, anchorRect: nil, containerBounds: bounds)
         }
-        syncShortcutTipsView()
+    }
+
+    private func hudAvoidRects() -> [CGRect] {
+        var rects: [CGRect] = []
+        if !toolbar.isHidden { rects.append(toolbar.frame) }
+        if !subbar.isHidden { rects.append(subbar.frame) }
+        if !sidePills.isHidden { rects.append(sidePills.frame) }
+        if !cornerSlider.isHidden { rects.append(cornerSlider.frame) }
+        return rects
     }
 
     func invalidateAutoSnapTransition(from oldRect: CGRect?, to newRect: CGRect?) {
-        syncGPUChromeLayers()
+        syncSnapOverlayLayersOnly()
     }
 
     func invalidateSelectionTransition(from oldSel: CGRect?, to newSel: CGRect?) {
@@ -486,6 +505,7 @@ extension OverlayView {
             sidePills.isHidden = true
             activeSideSlider = nil; cornerSlider.isHidden = true
             isSaveMenuVisible = false; saveMenu.isHidden = true
+            syncSnapOverlayLayersOnly()
             return
         }
 
@@ -539,6 +559,7 @@ extension OverlayView {
         }
 
         if let trV = inPlaceTranslateView { trV.frame = sel }
+        syncSnapOverlayLayersOnly()
         syncShortcutTipsView()
     }
 

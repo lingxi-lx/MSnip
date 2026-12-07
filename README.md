@@ -393,7 +393,7 @@ Zero third-party dependencies: algorithms and models live in `MSnipCore` (UI-fre
 swift build                          # compile check
 swift run MSnipTests                 # run all unit tests
 bash scripts/bundle.sh               # package for this Mac's architecture (about 3 MB)
-bash scripts/bundle.sh --arch x86_64 # cross-compile the Intel build (≤ 4.5 MB)
+bash scripts/bundle.sh --arch x86_64 # cross-compile the Intel build (≤ 5.0 MB)
 ```
 
 ```text
@@ -409,7 +409,7 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 | Item | Value | Notes |
 | :--- | :--- | :--- |
 | Apple silicon app (arm64) | ~3.2 MB (1.7 MB zipped) | capped at 3.5 MB by the build script |
-| Intel app (x86_64) | ~4.3 MB (2.0 MB zipped) | capped at 4.5 MB by the build script |
+| Intel app (x86_64) | ~4.5 MB (2.2 MB zipped) | capped at 5.0 MB by the build script |
 | App icon | 40 KB | modern PNG icon set generated in code |
 | Third-party dependencies / Idle CPU | 0 / 0% | event-driven with zero polling; full-screen bitmaps and temp files are freed immediately |
 | Capture overlay refresh | follows display | up to 120 Hz on ProMotion displays |

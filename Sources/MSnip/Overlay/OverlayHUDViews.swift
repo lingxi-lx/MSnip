@@ -198,10 +198,11 @@ extension OverlayView {
 
     private func currentShortcutTipRows() -> [(key: String, desc: String)] {
         if isRecordingMode {
+            let cancelKey = "\(L("Esc · 右键")) / \(keyUpper(.cancel))"
             return selection == nil
                 ? [autoSnapEnabled ? (L("单击 / 拖拽"), L("吸附窗口 / 框选录屏区")) : (L("拖拽"), L("框选录屏区")),
-                   (L("滚轮 / 方向键"), L("切窗口层级 / 1px 微调")), autoSnapTipRow, (keyUpper(.record), L("切换回截图模式")), (L("右键 / Esc"), L("退出录屏"))]
-                : [(L("↩ / 双击"), L("开始 3-2-1 倒计时录屏")), (L("方向键"), L("1px 微调录屏选区")), ("\(keyUpper(.snapWindow)) / \(keyUpper(.eraser))", L("对齐窗口 / 上次选区")), (keyUpper(.record), L("切换回截图模式")), (L("右键 / Esc"), L("重选录屏区域"))]
+                   (L("滚轮 / 方向键"), L("切窗口层级 / 1px 微调")), autoSnapTipRow, (keyUpper(.record), L("切换回截图模式")), (cancelKey, L("退出录屏"))]
+                : [(L("↩ / 双击"), L("开始 3-2-1 倒计时录屏")), (L("方向键"), L("1px 微调录屏选区")), ("\(keyUpper(.snapWindow)) / \(keyUpper(.eraser))", L("对齐窗口 / 上次选区")), (keyUpper(.record), L("切换回截图模式")), (cancelKey, L("重选区域 / 直接退出"))]
         }
         // 原位译文显示时只列翻译相关的键：放在键帽里比挤在 Toast 一行字里清楚
         if inPlaceTranslationReady {
@@ -236,7 +237,7 @@ extension OverlayView {
             ("↑↓←→ / ⌘Z", L("调工具大小 / 撤销")),
             ("\(keyUpper(.ocr)) / ⇧\(keyUpper(.ocr)) / \(keyUpper(.translate))", L("识字 / 公式 / 翻译")),
             ("\(keyUpper(.longShot)) / \(keyUpper(.record))", L("长截图 / 录制视频")),
-            (L("右键 / Esc"), L("取消选框"))
+            ("\(L("Esc · 右键")) / \(keyUpper(.cancel))", L("逐层退回 / 直接退出"))
         ]
     }
 
@@ -283,11 +284,12 @@ extension OverlayView {
         CATransaction.commit()
     }
 
-    func selectionHudText(for sel: CGRect, cornerRadius: CGFloat) -> String {
+    func selectionHudText(for sel: CGRect, cornerRadius: CGFloat) -> (primary: String, detail: String?) {
         let s = snapshot.scaleFactor
-        let pxX = Int((sel.minX * s).rounded()), pxY = Int((sel.minY * s).rounded())
         let pxW = Int((sel.width * s).rounded()), pxH = Int((sel.height * s).rounded())
-        var parts = [isRecordingMode ? L("录屏 · %@,%@  %@ × %@ px", pxX, pxY, pxW, pxH) : "\(pxX),\(pxY)  \(pxW) × \(pxH) px"]
+        let sizeText = "\(pxW) × \(pxH)"
+        let primary = isRecordingMode ? "\(L("录屏 · "))\(sizeText)" : sizeText
+        var parts: [String] = []
         if isRecordingMode {
             parts.append(toolbar.recordingFormat.badgeTitle)
         } else {
@@ -295,7 +297,7 @@ extension OverlayView {
             if glowStrength > 0.005 { parts.append(L("发光边 %@%", Int((glowStrength * 100).rounded()))) }
             if let trTag = inPlaceTranslateHUDTag { parts.append(trTag) }
         }
-        return parts.joined(separator: "  ·  ")
+        return (primary, parts.isEmpty ? nil : "· " + parts.joined(separator: " · "))
     }
 
     func drawSelectionChrome(ctx: CGContext, sel: CGRect, cornerRadius: CGFloat) {
@@ -332,13 +334,18 @@ final class OverlaySaveMenuView: NSView {
         case saveAsPanel
     }
 
-    private struct Row {
+    private final class Row {
         let title: String
         let subtitle: String?
         let symbol: String
         let tint: NSColor
         let choice: Choice
         let rect: CGRect
+
+        init(title: String, subtitle: String?, symbol: String, tint: NSColor, choice: Choice, rect: CGRect) {
+            self.title = title; self.subtitle = subtitle; self.symbol = symbol
+            self.tint = tint; self.choice = choice; self.rect = rect
+        }
     }
 
     var onChoice: ((Choice) -> Void)?

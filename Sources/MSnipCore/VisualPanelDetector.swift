@@ -1,36 +1,64 @@
 import CoreGraphics
 
 extension VisualDetector {
-    /// 窄高面板的长边独立探测。普通射线只收最近的 16 条边，一个有多排按钮的面板可能两端都排不进去。
-    /// 从光标所在行沿长竖边跟到两端，仅在端点附近找横向封口。贯穿竖边的工具栏分隔线不是面板端点。
-    public static func enclosingPanel(at point: CGPoint, within bounds: CGRect, sampler: PixelSampler, scale: CGFloat,
-                                      semanticFrames: [CGRect] = []) -> CGRect? {
-        guard scale > 0, bounds.contains(point), bounds.height >= 160, bounds.width >= 96 else { return nil }
+    /// 独立长边面板/侧栏/抽屉/居中弹窗探测器：
+    /// 普通中心射线在文字与密集按钮里易提前用完局部候选，从光标所在行沿长竖边跟到两端并在端点附近找横向封口，
+    /// 同步覆盖窄高侧栏、浏览器右侧宽抽屉（高宽比 ~1.0）及居中对话框弹窗（高宽比 ≥ 0.45），按面积从小到大返回嵌套层级。
+    public static func enclosingPanels(
+        at point: CGPoint,
+        within bounds: CGRect,
+        sampler: PixelSampler,
+        scale: CGFloat,
+        semanticFrames: [CGRect] = []
+    ) -> [CGRect] {
+        guard scale > 0, bounds.contains(point), bounds.height >= 140, bounds.width >= 96 else { return [] }
         let probe = PanelFrameProbe(bounds: bounds, sampler: sampler, scale: scale)
+        var detected = probe.frames(at: point)
         // 内嵌网页/弹出面板的页眉和宿主同色时，采用系统给的上下界；窗口内部仍须有可见侧边。
         let panes = semanticFrames.filter {
-            $0.contains(point) && bounds.contains($0) && isPanelShape($0) && $0.width <= bounds.width * 0.75
+            $0.contains(point) && bounds.contains($0) && isDrawerOrPanelShape($0, within: bounds)
+                && $0.width <= bounds.width * 0.85
         }.compactSorted { $0.width * $0.height < $1.width * $1.height }
-        var panel = probe.frame(at: point)
         for pane in panes where probe.hasVisibleSides(pane) {
-            guard let current = panel else { panel = pane; continue }
-            let sameColumn = abs(pane.minX - current.minX) <= 3 && abs(pane.maxX - current.maxX) <= 3
-            // 同一列的网页有时只报告聊天区；取包住该分区的完整外框。独立的嵌套面板仍取内层。
-            if sameColumn ? pane.insetBy(dx: -2, dy: -2).contains(current) : current.insetBy(dx: -2, dy: -2).contains(pane) {
-                panel = pane
+            if let idx = detected.firstIndex(where: { abs($0.minX - pane.minX) <= 3 && abs($0.maxX - pane.maxX) <= 3 }) {
+                // 同一列的网页有时只报告正文区；保留更完整的可见外框。
+                if pane.insetBy(dx: -2, dy: -2).contains(detected[idx]) {
+                    detected[idx] = pane
+                }
+            } else {
+                detected.append(pane)
             }
         }
-        return panel
+        return normalizeHierarchy(detected, minSize: 96)
     }
 
+    public static func enclosingPanel(
+        at point: CGPoint,
+        within bounds: CGRect,
+        sampler: PixelSampler,
+        scale: CGFloat,
+        semanticFrames: [CGRect] = []
+    ) -> CGRect? {
+        enclosingPanels(at: point, within: bounds, sampler: sampler, scale: scale, semanticFrames: semanticFrames).first
+    }
+
+    /// 独立窄高窗口外形判定（如贴边助手窗、窄工具栏窗；避免把普通宽屏主窗口误标成 panel）
     public static func isPanelShape(_ rect: CGRect) -> Bool {
-        rect.width >= 96 && rect.height >= 160 && rect.height >= rect.width * 1.5
+        rect.width >= 96 && rect.height >= 160 && rect.height >= rect.width * 1.32
+    }
+
+    /// 宿主窗口内部的侧栏、宽抽屉或居中弹窗外形判定（严格小于宿主窗口，避免吞并整窗正文）
+    static func isDrawerOrPanelShape(_ rect: CGRect, within bounds: CGRect) -> Bool {
+        guard rect.width >= 96, rect.height >= 120, rect.height >= rect.width * 0.45 else { return false }
+        let boundsArea = bounds.width * bounds.height
+        return boundsArea > 0 && (rect.width * rect.height) < boundsArea * 0.90
     }
 }
 
 private struct PanelFrameProbe {
     let sampler: PixelSampler
     let scale: CGFloat
+    let bounds: CGRect
     // 像素边界为半开区间，最右/最下可以等于位图宽高，贴边面板不会少选一像素。
     let x0: Int, x1: Int, y0: Int, y1: Int
     let step: Int, corner: Int
@@ -39,6 +67,7 @@ private struct PanelFrameProbe {
     init(bounds: CGRect, sampler: PixelSampler, scale: CGFloat) {
         self.sampler = sampler
         self.scale = scale
+        self.bounds = bounds
         x0 = max(0, Int((bounds.minX * scale).rounded()))
         x1 = min(sampler.width, Int((bounds.maxX * scale).rounded()))
         y0 = max(0, Int((bounds.minY * scale).rounded()))
@@ -62,48 +91,56 @@ private struct PanelFrameProbe {
         return !innerSides.isEmpty && innerSides.allSatisfy { verified(x: $0, top: top, bottom: bottom) }
     }
 
-    func frame(at point: CGPoint) -> CGRect? {
+    func frames(at point: CGPoint) -> [CGRect] {
         let px = Int(floor(point.x * scale)), py = Int(floor(point.y * scale))
-        guard px >= x0, px < x1, py >= y0, py < y1 else { return nil }
+        guard px >= x0, px < x1, py >= y0, py < y1 else { return [] }
         let lefts = sides(from: px, at: py, direction: -1)
         let rights = sides(from: px + 1, at: py, direction: 1)
-        var best: CGRect?
+        var found: [CGRect] = []
         for left in lefts {
             for right in rights {
                 let width = CGFloat(right.x - left.x) / scale
                 guard width >= 96, let span = left.span ?? right.span else { continue }
                 if let a = left.span, let b = right.span,
                    max(abs(a.lowerBound - b.lowerBound), abs(a.upperBound - b.upperBound)) > corner { continue }
-                guard CGFloat(span.count + 2 * corner) / scale >= max(160, width * 1.5),
+                guard CGFloat(span.count + 2 * corner) / scale >= max(120, width * 0.45),
                       let top = cap(near: span.lowerBound, direction: -1, left: left, right: right),
                       let bottom = cap(near: span.upperBound, direction: 1, left: left, right: right) else { continue }
                 let rect = CGRect(x: CGFloat(left.x) / scale, y: CGFloat(top) / scale,
                                   width: width, height: CGFloat(bottom - top) / scale)
-                guard VisualDetector.isPanelShape(rect), rect.contains(point),
-                      best.map({ rect.width * rect.height < $0.width * $0.height }) ?? true,
+                guard VisualDetector.isDrawerOrPanelShape(rect, within: bounds), rect.contains(point),
                       left.span == nil || verified(x: left.x, top: top, bottom: bottom),
                       right.span == nil || verified(x: right.x, top: top, bottom: bottom) else { continue }
-                best = rect
+                found.append(rect)
             }
         }
-        return best
+        return found
     }
 
     private func sides(from start: Int, at y: Int, direction: Int) -> [Side] {
         let limit = direction < 0 ? x0 : x1
-        // 已知面板高宽比，无需扫到比整个窗口高度还远的列。只收长边，文字与按钮不占名额。
-        let distance = min(abs(limit - start), Int(CGFloat(y1 - y0) / 1.5))
+        // 允许覆盖至宿主窗口 90% 宽的侧滑抽屉与居中弹窗；只收长竖边，文字笔画与小按钮不占名额。
+        let distance = min(abs(limit - start), Int(CGFloat(x1 - x0) * 0.90))
         var result: [Side] = []
         for offset in 0..<distance {
             let x = start + offset * direction
             guard x > x0, x < x1, straightVerticalEdge(x, y) else { continue }
             if let previous = result.last, abs(x - previous.x) <= 2 { continue }
             var top = y, bottom = y
-            while top - step >= y0 && straightVerticalEdge(x, top - step) { top -= step }
-            while bottom + step < y1 && straightVerticalEdge(x, bottom + step) { bottom += step }
-            guard CGFloat(bottom - top + 2 * corner) >= 160 * scale else { continue }
+            // 允许跨过单步局部遮挡（如贴边小悬浮徽章），完整边仍须通过后续连续性校验。
+            while top - step >= y0 {
+                if straightVerticalEdge(x, top - step) { top -= step }
+                else if top - 2 * step >= y0 && straightVerticalEdge(x, top - 2 * step) { top -= 2 * step }
+                else { break }
+            }
+            while bottom + step < y1 {
+                if straightVerticalEdge(x, bottom + step) { bottom += step }
+                else if bottom + 2 * step < y1 && straightVerticalEdge(x, bottom + 2 * step) { bottom += 2 * step }
+                else { break }
+            }
+            guard CGFloat(bottom - top + 2 * corner) >= 120 * scale else { continue }
             result.append(Side(x: x, span: top...bottom))
-            if result.count == 6 { break }
+            if result.count == 8 { break }
         }
         result.append(Side(x: limit, span: nil))
         return result
@@ -136,15 +173,24 @@ private struct PanelFrameProbe {
         let limit = direction < 0 ? y0 : y1
         let first = min(y1 - 1, max(y0 + 1, end + direction * corner))
         let last = min(y1 - 1, max(y0 + 1, end - direction * step))
-        let middle = (left.x + right.x) / 2
+        let spanW = right.x - left.x
+        let m1 = left.x + spanW / 4, m2 = (left.x + right.x) / 2, m3 = right.x - spanW / 4
         let sharp = max(1, Int(scale.rounded())), wide = max(2, Int((1.5 * scale).rounded()))
+        // 在端点附近取对比度最强的一条闭合横边（避免提前停在弹窗柔和投影外缘或轻微抗锯齿带，同时保留弱对比纯色面板能力）
+        var bestY: Int?
+        var bestScore = -1
         for y in stride(from: first, through: last, by: -direction) {
-            guard contrast(middle, y, 0, 1) >= Self.minContrast,
+            let s1 = contrast(m1, y, 0, 1), s2 = contrast(m2, y, 0, 1), s3 = contrast(m3, y, 0, 1)
+            guard max(s1, max(s2, s3)) >= Self.minContrast else { continue }
+            let score = s1 + s2 + s3
+            guard score > bestScore,
                   VisualDetector.checkHorizontalEdgeAdaptive(y: y, lx: left.x, rx: right.x, sharp: sharp, wide: wide,
                       scale: scale, sampler: sampler, leftIsLimit: left.span == nil, rightIsLimit: right.span == nil,
                       minStrength: Self.minContrast) else { continue }
-            return y
+            bestScore = score
+            bestY = y
         }
+        if let hit = bestY { return hit }
         // 最后一列/行之外没有像素。只在竖边（含圆角内缩）确实延伸到窗口边界时借用该边。
         guard abs(end - limit) <= corner else { return nil }
         let lastRow = direction < 0 ? y0 : y1 - 1

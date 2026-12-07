@@ -18,6 +18,8 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     private static var sparePinOverlays: [ImageAnalysisOverlayView] = []
     private static var discardSpares: DispatchWorkItem?
     private var analysisTask: Task<Void, Never>?
+    /// 实况文本分析是否已收尾（或当前硬件不支持实况文本）；贴图空白处双击关闭仅在收尾后启用，避免刚贴出文字图时抢跑误关
+    private(set) var isAnalysisSettled: Bool = !ImageAnalyzer.isSupported
 
     var highlightBlocks: Bool = false {
         didSet {
@@ -116,6 +118,7 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     func setPreviewImageOnly(cgImage: CGImage, logicalSize: NSSize, highlightBlocks: Bool = false) {
         analysisTask?.cancel()
         analysisTask = nil
+        isAnalysisSettled = !ImageAnalyzer.isSupported
         self.highlightBlocks = highlightBlocks
         imageView.image = NSImage(cgImage: cgImage, size: logicalSize)
         if let ov = overlay {
@@ -129,6 +132,7 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
     func applyPrecomputedAnalysis(_ analysisObj: AnyObject?, highlightBlocks: Bool) {
         self.highlightBlocks = highlightBlocks
         guard let analysis = analysisObj as? ImageAnalysis else { return }
+        isAnalysisSettled = true
         let view = overlayForAnalysis()
         view.analysis = analysis
         view.isSupplementaryInterfaceHidden = true
@@ -146,19 +150,43 @@ final class LiveTextImageView: NSView, ImageAnalysisOverlayViewDelegate {
             guard !Task.isCancelled else { return }
             var cfg = ImageAnalyzer.Configuration([.text, .machineReadableCode])
             cfg.locales = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]
-            guard let analysis = try? await SharedLiveAnalyzer.analyze(cgImage, configuration: cfg),
-                  !Task.isCancelled, let self else { return }
-            self.applyPrecomputedAnalysis(analysis, highlightBlocks: self.highlightBlocks)
+            let analysis = try? await SharedLiveAnalyzer.analyze(cgImage, configuration: cfg)
+            guard !Task.isCancelled, let self else { return }
+            if let analysis {
+                self.applyPrecomputedAnalysis(analysis, highlightBlocks: self.highlightBlocks)
+            }
+            self.isAnalysisSettled = true
         }
     }
 
     func hasInteractiveItem(atWindowPoint windowPoint: NSPoint) -> Bool {
+        hasInteractiveItemNear(atWindowPoint: windowPoint, radius: 0)
+    }
+
+    /// 探测落点及其周围 `radius` pt 缓冲带内是否存在可划选文字、链接或二维码（供贴图空白处双击防误触使用）
+    func hasInteractiveItemNear(atWindowPoint windowPoint: NSPoint, radius: CGFloat = 6) -> Bool {
         guard let ov = overlay, ov.analysis != nil else { return false }
         let localPt = ov.convert(windowPoint, from: nil)
         guard ov.bounds.contains(localPt) else { return false }
         // ImageAnalysisOverlayView.isFlipped 为 false，但 hasInteractiveItem(at:) / hasText(at:) 均按顶部原点坐标判定
-        let probePt = ov.isFlipped ? localPt : NSPoint(x: localPt.x, y: ov.bounds.height - localPt.y)
-        return ov.hasInteractiveItem(at: probePt) || ov.hasText(at: probePt)
+        let cx = localPt.x
+        let cy = ov.isFlipped ? localPt.y : (ov.bounds.height - localPt.y)
+        let center = NSPoint(x: cx, y: cy)
+        if ov.hasInteractiveItem(at: center) || ov.hasText(at: center) { return true }
+        guard radius > 0 else { return false }
+        let d = radius * 0.72
+        let offsets: [(CGFloat, CGFloat)] = [
+            (-radius, 0), (radius, 0), (0, -radius), (0, radius),
+            (-d, -d), (d, -d), (-d, d), (d, d)
+        ]
+        for (dx, dy) in offsets {
+            let p = NSPoint(x: cx + dx, y: cy + dy)
+            if p.x >= 0, p.x <= ov.bounds.width, p.y >= 0, p.y <= ov.bounds.height,
+               (ov.hasInteractiveItem(at: p) || ov.hasText(at: p)) {
+                return true
+            }
+        }
+        return false
     }
 
     func clearSelection() {

@@ -227,10 +227,13 @@ extension VisualDetector {
         let longOffsets = rawLong.map { Int((CGFloat($0) * scale).rounded()) }
         let shortOffsets = rawShort.map { Int((CGFloat($0) * scale).rounded()) }
 
-        while (dir > 0 ? m < toMain - sharp : m > toMain + sharp) && found.count < 16 {
+        while (dir > 0 ? m < toMain - sharp : m > toMain + sharp) && found.count < 20 {
             if abs(m - lastM) >= gap && edgeStrength(sampler, isHorizontal: isHorizontal, main: m, cross: atCross, sharp: sharp, wide: wide) >= 20 {
-                if passesLocalProbes(isHorizontal: isHorizontal, main: m, atCross: atCross, offsets: longOffsets, minCross: minCross, maxCross: maxCross, sharp: sharp, wide: wide, sampler: sampler)
-                    || passesLocalProbes(isHorizontal: isHorizontal, main: m, atCross: atCross, offsets: shortOffsets, minCross: minCross, maxCross: maxCross, sharp: sharp, wide: wide, sampler: sampler) {
+                // 前 12 个名额收近处小控件与短边；超过 12 个后仅收长边（≥ 36pt），杜绝中文文字笔画打满名额漏掉外层卡片/弹窗墙。
+                let isLong = passesLocalProbes(isHorizontal: isHorizontal, main: m, atCross: atCross, offsets: longOffsets, minCross: minCross, maxCross: maxCross, sharp: sharp, wide: wide, sampler: sampler)
+                let isShort = !isLong && found.count < 12
+                    && passesLocalProbes(isHorizontal: isHorizontal, main: m, atCross: atCross, offsets: shortOffsets, minCross: minCross, maxCross: maxCross, sharp: sharp, wide: wide, sampler: sampler)
+                if isLong || isShort {
                     // 在完整 wide 跨度内精修真实最陡边界像素，杜绝柔边提前触发造成的 4pt 内缩偏移
                     let exactM = refinePeak(isHorizontal: isHorizontal, around: m, atCross: atCross, minCross: minCross, maxCross: maxCross, radius: wide + 1, sampler: sampler)
                     if found.last.map({ abs($0 - exactM) >= gap / 2 }) ?? true {
@@ -286,8 +289,8 @@ extension VisualDetector {
             return true
         }
         let c2 = min(Int((22.0 * scale).rounded()), span / 4)
-        guard span >= Int((56.0 * scale).rounded()), c2 > c1 else { return false }
-        // 独立判定两角是否允许圆角内缩：贴靠窗口外框或垂直边笔直穿过当前线的角绝不做 22pt 内缩，杜绝卡片边与窗口外框误拼出歪斜幽灵盒
+        guard span >= Int((28.0 * scale).rounded()), c2 > c1 else { return false }
+        // 独立判定两角是否允许圆角内缩：贴靠窗口外框或垂直边笔直穿过当前线的角绝不做圆角内缩，杜绝卡片边与窗口外框误拼出歪斜幽灵盒
         let probeOut = max(4, Int((8.0 * scale).rounded()))
         let out1 = main - probeOut, out2 = main + probeOut
         let mainLimit = isHorizontal ? sampler.height : sampler.width
@@ -301,7 +304,7 @@ extension VisualDetector {
         if startBlocked && endBlocked { return false }
         let cStart = start + (startBlocked ? c1 : c2)
         let cEnd = end - (endBlocked ? c1 : c2)
-        guard cEnd - cStart >= Int(((isHorizontal ? 20.0 : 16.0) * scale).rounded()) else { return false }
+        guard cEnd - cStart >= Int(((isHorizontal ? 14.0 : 10.0) * scale).rounded()) else { return false }
         return checkEdgeSpan(isHorizontal: isHorizontal, main: main, start: cStart, end: cEnd, sharp: sharp, wide: wide, scale: scale, sampler: sampler, minStrength: minStrength)
     }
 

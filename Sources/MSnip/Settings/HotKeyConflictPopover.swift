@@ -37,6 +37,8 @@ final class HotKeyConflictPopover: NSObject, NSPopoverDelegate, NSTextFieldDeleg
     private var onRescan: (() -> HotKeyConflictSnapshot)?
     var onApplyRecommended: ((GlobalHotKeyAction, KeyCombo) -> Void)?
     var onApplyBatchRecommended: (([(GlobalHotKeyAction, KeyCombo)]) -> Void)?
+    var onDismissDefault: ((String, KeyCombo) -> Void)?
+    var onRestoreDismissedDefaults: (() -> Void)?
     private var onToggleLiveProbe: (() -> Void)?
     private var onPopoverClosed: (() -> Void)?
 
@@ -55,6 +57,8 @@ final class HotKeyConflictPopover: NSObject, NSPopoverDelegate, NSTextFieldDeleg
         onRescan: @escaping () -> HotKeyConflictSnapshot,
         onApplyRecommended: @escaping (GlobalHotKeyAction, KeyCombo) -> Void,
         onApplyBatchRecommended: @escaping ([(GlobalHotKeyAction, KeyCombo)]) -> Void,
+        onDismissDefault: ((String, KeyCombo) -> Void)? = nil,
+        onRestoreDismissedDefaults: (() -> Void)? = nil,
         onToggleLiveProbe: @escaping () -> Void,
         onPopoverClosed: @escaping () -> Void
     ) {
@@ -65,6 +69,8 @@ final class HotKeyConflictPopover: NSObject, NSPopoverDelegate, NSTextFieldDeleg
         self.onRescan = onRescan
         self.onApplyRecommended = onApplyRecommended
         self.onApplyBatchRecommended = onApplyBatchRecommended
+        self.onDismissDefault = onDismissDefault
+        self.onRestoreDismissedDefaults = onRestoreDismissedDefaults
         self.onToggleLiveProbe = onToggleLiveProbe
         self.onPopoverClosed = onPopoverClosed
         self.activeTab = 0
@@ -326,7 +332,11 @@ extension HotKeyConflictPopover {
                 : (isOverridden ? L("⚡ 已由 MSnip 优先接管（压过：%@）", top!.detailMessage) : (top?.detailMessage ?? L("无冲突 · 可放心使用")))
 
             row.addSubview(PopoverStatusDot(color: dotCol, frame: NSRect(x: 14, y: 0, width: 14, height: rowH)))
-            let rightReserve: CGFloat = (top != nil) ? 164 : 80
+            let canDismiss = (top?.isDefaultGuess == true && combo != nil && onDismissDefault != nil)
+            let dismissBtn: GeekButton? = canDismiss ? GeekButton(title: L("忽略"), style: .ghost) : nil
+            let dismissW: CGFloat = dismissBtn.map { $0.widthFitting(atLeast: 46) } ?? 0
+            let hasFix = (perActionFix[act] != nil)
+            let rightReserve: CGFloat = 80 + (hasFix ? 84 : 0) + (canDismiss ? (dismissW + 6) : 0)
             let tLbl = NSTextField(labelWithString: act.title)
             tLbl.font = .systemFont(ofSize: 13.0, weight: .semibold); tLbl.textColor = GeekTheme.inkPrimary
             let sLbl = NSTextField(labelWithString: subText)
@@ -337,15 +347,23 @@ extension HotKeyConflictPopover {
             GeekTheme.placeTwoLineStack(tLbl, sLbl, x: 34, width: W - 34 - rightReserve, centerY: rowH * 0.5, gap: 2)
             row.addSubview(tLbl); row.addSubview(sLbl)
 
-            let capX = (top != nil) ? (W - 156) : (W - 74)
-            row.addSubview(PopoverKeyCapView(text: combo?.displayString ?? "—", highlight: top != nil ? dotCol : nil, frame: NSRect(x: capX, y: 13, width: 60, height: 24)))
+            var rightEdge = W - 14
             if let suggested = perActionFix[act] {
                 let fixBtn = GeekButton(title: L("换 %@", suggested.displayString), style: .accent, mono: true)
                 fixBtn.toolTip = L("一键将「%@」更换为零冲突组合键 %@", act.title, suggested.displayString)
-                fixBtn.frame = NSRect(x: W - 88, y: 13, width: 74, height: 24)
+                fixBtn.frame = NSRect(x: rightEdge - 74, y: 13, width: 74, height: 24)
                 fixBtn.onClick = { [weak self] in self?.onApplyRecommended?(act, suggested); self?.rebuildList() }
                 row.addSubview(fixBtn)
+                rightEdge -= 80
             }
+            if let dismissBtn, let top, let combo {
+                dismissBtn.toolTip = L("若已在「%@」中取消或修改该热键，点击忽略此默认参考", top.owner)
+                dismissBtn.frame = NSRect(x: rightEdge - dismissW, y: 13, width: dismissW, height: 24)
+                dismissBtn.onClick = { [weak self] in self?.onDismissDefault?(top.owner, combo); self?.rebuildList() }
+                row.addSubview(dismissBtn)
+                rightEdge -= (dismissW + 6)
+            }
+            row.addSubview(PopoverKeyCapView(text: combo?.displayString ?? "—", highlight: top != nil ? dotCol : nil, frame: NSRect(x: rightEdge - 60, y: 13, width: 60, height: 24)))
             doc.addSubview(row)
             y += rowH
         }
@@ -402,6 +420,14 @@ extension HotKeyConflictPopover {
             btn.onClick = { [weak self] in self?.switchToProbeTab() }
             doc.addSubview(btn)
             y += 44
+            let dismissedCount = HotKeyConflictScanner.dismissedDefaultKeys.count
+            if dismissedCount > 0, let restore = onRestoreDismissedDefaults {
+                let rBtn = GeekButton(title: L("恢复已忽略的 %@ 条默认参考", dismissedCount), symbol: "arrow.uturn.backward", style: .subtle)
+                rBtn.frame = NSRect(x: 14, y: y, width: W - 28, height: 28)
+                rBtn.onClick = { [weak self] in restore(); self?.rebuildList() }
+                doc.addSubview(rBtn)
+                y += 36
+            }
         }
         return y
     }
@@ -414,12 +440,17 @@ extension HotKeyConflictPopover {
 // MARK: - 热键冲突实时探测状态视图
 
 /// 实测归属单次测试记录（持久化在单例弹窗内，切 Tab 或切 App 回来仍清晰可见）
-struct LiveProbeLogEntry {
+final class LiveProbeLogEntry {
     let timeText: String
     let title: String
     let detail: String
     let color: NSColor
     let symbol: String
+
+    init(timeText: String, title: String, detail: String, color: NSColor, symbol: String) {
+        self.timeText = timeText; self.title = title; self.detail = detail
+        self.color = color; self.symbol = symbol
+    }
 }
 
 /// 独立「按键实测归属」互动诊断画布（大卡片多行完整展示，绝不截断，带倒计时与最近实测历史）

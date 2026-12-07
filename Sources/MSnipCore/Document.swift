@@ -42,6 +42,13 @@ public struct AnnotationDocument: Sendable {
         pushUndo(before)
     }
 
+    /// 取消进行中的事务并恢复拖拽前状态（如拖拽中被 Esc / 右键中断）
+    public mutating func rollbackTransaction() {
+        guard let before = pendingSnapshot else { return }
+        pendingSnapshot = nil
+        objects = before
+    }
+
     /// 新增单个有效标注并记录一步撤销
     public mutating func append(_ annotation: Annotation) {
         guard !annotation.isTrivial else { return }

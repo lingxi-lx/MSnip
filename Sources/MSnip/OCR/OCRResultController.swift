@@ -33,16 +33,31 @@ final class OCRFloatingWindow: NSPanel {
 }
 
 /// 原位识字 / 静默识字 / 原位翻译切换至双栏对照窗时携带的已计算结果，直接复用以避免二次 OCR 或二次翻译请求
-struct OCRDualPaneSeed {
-    var appleOutput: OCRRecognitionOutput?
-    var nonAppleOutcome: VisionLLMOCROutcome?
-    var nonAppleEngine: OCREngineKind?
-    var fallbackWarning: String?
-    var sourceTextOverride: String?
-    var preTranslatedText: String?
-    var preTranslatedProvider: String?
-    var preTranslatedTargetLang: TranslationTargetLang?
-    var preTranslatedEngineID: UUID?
+final class OCRDualPaneSeed {
+    let appleOutput: OCRRecognitionOutput?
+    let nonAppleOutcome: VisionLLMOCROutcome?
+    let nonAppleEngine: OCREngineKind?
+    let fallbackWarning: String?
+    let sourceTextOverride: String?
+    let preTranslatedText: String?
+    let preTranslatedProvider: String?
+    let preTranslatedTargetLang: TranslationTargetLang?
+    let preTranslatedEngineID: UUID?
+
+    init(
+        appleOutput: OCRRecognitionOutput? = nil, nonAppleOutcome: VisionLLMOCROutcome? = nil,
+        nonAppleEngine: OCREngineKind? = nil, fallbackWarning: String? = nil,
+        sourceTextOverride: String? = nil, preTranslatedText: String? = nil,
+        preTranslatedProvider: String? = nil, preTranslatedTargetLang: TranslationTargetLang? = nil,
+        preTranslatedEngineID: UUID? = nil
+    ) {
+        self.appleOutput = appleOutput; self.nonAppleOutcome = nonAppleOutcome
+        self.nonAppleEngine = nonAppleEngine; self.fallbackWarning = fallbackWarning
+        self.sourceTextOverride = sourceTextOverride; self.preTranslatedText = preTranslatedText
+        self.preTranslatedProvider = preTranslatedProvider
+        self.preTranslatedTargetLang = preTranslatedTargetLang
+        self.preTranslatedEngineID = preTranslatedEngineID
+    }
 }
 
 /// 左图（原生 Live Text 实况划词）+ 右文（可编辑原文 + 流式多引擎译文对照 / 二维码提取）窗口控制器

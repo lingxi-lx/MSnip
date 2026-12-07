@@ -251,6 +251,52 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
     check(parsedKS?.displayString == "⌥S", "应精确解析 KeyboardShortcuts 标准 JSON 热键")
     let parsedRaycast = HotKeyConflictProfiles.parseRaycastHotkeyString("Option-49")
     check(parsedRaycast?.displayString == "⌥␣", "应精确解析 Raycast 全局热键配置字符串")
+
+    // 6) Easydict (Magnet/KeyHolder) 与 MASShortcut 真实配置解析 + 按应用抑制默认表回填 + 忽略/核销
+    let magnetD = Data("{\"key\":\"d\",\"modifiers\":2048,\"doubledModifiers\":false}".utf8)
+    check(HotKeyConflictProfiles.parseMagnetKeyComboData(magnetD)?.displayString == "⌥D", "应精确解析 Magnet KeyCombo JSON (Easydict 划词热键)")
+    let magnetLegacy = Data("{\"keyCode\":1,\"modifiers\":2560,\"doubledModifiers\":false}".utf8)
+    check(HotKeyConflictProfiles.parseMagnetKeyComboData(magnetLegacy)?.displayString == "⌥⇧S", "应兼容解析旧版 Magnet keyCode JSON")
+    let magnetDouble = Data("{\"key\":\"a\",\"modifiers\":2048,\"doubledModifiers\":true}".utf8)
+    check(HotKeyConflictProfiles.parseMagnetKeyComboData(magnetDouble) == nil, "双击修饰键不应误判为普通全局组合键")
+    check(HotKeyConflictProfiles.parseMagnetKeyComboData(Data("null".utf8)) == nil, "清空后的 null 配置应返回 nil")
+    check(HotKeyConflictProfiles.easydictGlobalShortcutFeature(for: "EZSelectionShortcutKey_keyHolder") != nil
+          && HotKeyConflictProfiles.easydictGlobalShortcutFeature(for: "EZCopyShortcutKey_keyHolder") == nil,
+          "Easydict 仅应纳入 12 个全局热键并排除应用内局部快捷键")
+
+    let masPlistObj: [String: Any] = [
+        "$archiver": "NSKeyedArchiver",
+        "$version": 100000,
+        "$objects": [
+            "$null",
+            ["KeyCode": 2, "ModifierFlags": (1 << 19)], // Option + D
+            ["$classname": "MASShortcut"]
+        ]
+    ]
+    let masData = try! PropertyListSerialization.data(fromPropertyList: masPlistObj, format: .binary, options: 0)
+    check(HotKeyConflictProfiles.parseMASShortcutArchiveData(masData)?.displayString == "⌥D", "应安全解析 MASShortcut 二进制归档热键")
+
+    let easydictVerified = HotKeyConflictCatalog.runningAppEntries(
+        for: ["com.izual.Easydict"],
+        excludingBundleIDs: ["com.izual.Easydict"]
+    )
+    check(easydictVerified.isEmpty, "已读到 Easydict 真实偏好域时，取消全部热键后不应回填静态默认表")
+    check(HotKeyConflictProfiles.isAlwaysLiveVerifiedBundleID("com.izual.Easydict")
+          && HotKeyConflictProfiles.isAlwaysLiveVerifiedBundleID("com.raycast.macos"),
+          "Easydict 与 Raycast 偏好域可读时应标记为配置权威来源")
+
+    let dismissedWeChat = HotKeyConflictCatalog.runningAppEntries(
+        for: ["com.tencent.xinWeChat"],
+        dismissedKeys: [HotKeyConflictCatalog.defaultEntryKey(owner: "微信", combo: ctrlCmdA)]
+    )
+    check(dismissedWeChat.isEmpty, "已手动忽略或实测核销的默认参考条目应被过滤")
+    check(wechatHits.first?.isDefaultGuess == true, "静态默认表命中应标记 isDefaultGuess=true")
+    let ignoredDefaults = HotKeyConflictCatalog.evaluate(
+        combo: ctrlCmdA, excluding: .capture, ownBindings: ownBindings,
+        systemEntries: sysEntries, runningAppEntries: wechatRunning,
+        carbonExclusiveOccupied: false, ignoreDefaultGuesses: true
+    )
+    check(ignoredDefaults.isEmpty, "实测归属穿透校验时应忽略静态默认猜测")
 }
 
 func testVisualDetectorRoundedLowContrastAndBoundaryFilter() {

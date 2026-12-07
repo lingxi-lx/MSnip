@@ -42,7 +42,7 @@
   - `System/`：`MSnipOptionPopover` 全应用统一下拉菜单（换到另一个下拉时旧菜单立即关闭，关闭回调按弹出序号只清理自己）、Carbon/CGEventTap 全局热键、剪贴板/保存面板、全局外观协调、权限引导、Toast HUD、悬浮速览卡、诊断日志接入（`DiagnosticLogging`）与检查更新（`UpdateChecker`：每次打开设置面板静默检查一次并复用 ETag，有新版时点亮设置窗左上角版本胶囊并在菜单顶部出现入口，后台不轮询、开发构建不联网）。
 - `Sources/MSnipTests/`：零外部测试框架依赖的自动化单测套件（兼容仅安装 CommandLineTools 的环境）。
 - `Resources/<语言>.lproj/`：`Localizable.strings`（英文译文表，键为源码中的中文原文）与 `InfoPlist.strings`（权限说明）；`bundle.sh` 去掉整行注释后以 UTF-8 文本拷入 App（比二进制 plist 小约 20%），因此注释必须写在单行 `/* … */` 内；`Localizable.strings` 再用 LZMA 压成 `Localizable.strings.lzma`（约省 2/3，由 `MSnipL10n.loadTable` 解压读取），`InfoPlist.strings` 由系统读取，保持原样。
-- `scripts/`：`bundle.sh`（单文件行数守门、按芯片单架构构建（默认本机架构，`--arch x86_64` 交叉编译 Intel 版；arm64 ≤ 3.6 MB、x86_64 ≤ 4.5 MB 体积守门）、纯矢量图标 `.icns` 生成（切片存为调色板 PNG，超过 256 色的大尺寸只合并抗锯齿边缘色，误差超限自动回退真彩）与签名；本地构建也开启加固运行时，`--release` 改用 Developer ID 签名并公证）、`notarize.sh`（Developer ID 签名、Apple 公证、盖章与 Gatekeeper 复核）、`install.sh`、`setup-cert.sh`、`update-cask.sh`（按 Release 上 arm64 与 x86_64 两个包生成按芯片分发的 Cask，并核对包内版本与架构）。
+- `scripts/`：`bundle.sh`（单文件行数守门、按芯片单架构构建（默认本机架构，`--arch x86_64` 交叉编译 Intel 版；arm64 ≤ 3.6 MB、x86_64 ≤ 5.0 MB 体积守门）、纯矢量图标 `.icns` 生成（切片存为调色板 PNG，超过 256 色的大尺寸只合并抗锯齿边缘色，误差超限自动回退真彩）与签名；本地构建也开启加固运行时，`--release` 改用 Developer ID 签名并公证）、`notarize.sh`（Developer ID 签名、Apple 公证、盖章与 Gatekeeper 复核）、`install.sh`、`setup-cert.sh`、`update-cask.sh`（按 Release 上 arm64 与 x86_64 两个包生成按芯片分发的 Cask，并核对包内版本与架构）。
 - `.github/workflows/`：`ci.yml`（行数守门、单测与 arm64 / x86_64 打包；只改 `Casks/`、`docs/` 或 Markdown 时不运行，推送标签也不运行，同一分支或 PR 有新提交时取消旧任务）、`release.yml`（推送 `v*` 标签时签名公证、上传草稿 Release 并提 Cask PR；仓库变量 `MSNIP_RELEASE_SIGNING=true` 才运行，配置见 `docs/RELEASING.md`）。
 
 ## 3. 代码铁律
@@ -62,7 +62,7 @@
 swift build                             # Debug 编译检查
 swift run MSnipTests                    # 运行全部核心几何/撤销栈/渲染/长图/录屏/翻译单测
 bash scripts/bundle.sh                  # 本机单架构极致瘦身打包（约 3.5 MB，上限 3.6 MB）
-bash scripts/bundle.sh --arch x86_64    # 交叉编译 Intel 版（≤ 4.5 MB）；不加参数打本机架构
+bash scripts/bundle.sh --arch x86_64    # 交叉编译 Intel 版（≤ 5.0 MB）；不加参数打本机架构
 bash scripts/bundle.sh --arch arm64 --release  # 发版包：Developer ID 签名 + Apple 公证（需证书与凭据，见 docs/RELEASING.md）
 bash scripts/install.sh                 # 停止旧实例并安装启动至 /Applications/MSnip.app
 bash scripts/update-cask.sh             # 上传 Release 后，用线上 arm64 / x86_64 两个 Zip 重新生成 Casks/msnip.rb

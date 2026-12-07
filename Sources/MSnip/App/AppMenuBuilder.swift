@@ -87,9 +87,9 @@ extension AppController {
         let delaySub = NSMenu(); delaySub.autoenablesItems = false
         for secs in DelayedCaptureSettings.quickPresets {
             if secs == DelayedCaptureSettings.defaultSeconds {
-                addHotKeyItem(to: delaySub, title: L("%@ 秒后截图", secs), symbol: "timer", action: #selector(startDefaultDelayedCapture), slot: .delayedCapture)
+                addHotKeyItem(to: delaySub, title: L("%@ 秒后冻结截屏", secs), symbol: "timer", action: #selector(startDefaultDelayedCapture), slot: .delayedCapture)
             } else {
-                addItem(to: delaySub, title: L("%@ 秒后截图", secs), action: #selector(startDelayedCapture(_:)), tag: secs)
+                addItem(to: delaySub, title: L("%@ 秒后冻结截屏", secs), action: #selector(startDelayedCapture(_:)), tag: secs)
             }
         }
         delayRoot.submenu = delaySub

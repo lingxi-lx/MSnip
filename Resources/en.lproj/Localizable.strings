@@ -25,7 +25,7 @@
 "开启屏幕录制权限…" = "Enable Screen Recording Permission…";
 "区域截图" = "Capture Area";
 "重截上次选区" = "Recapture Last Area";
-"%@ 秒后截图" = "Capture in %@ s";
+"%@ 秒后冻结截屏" = "Freeze & capture in %@ s";
 "截取当前全屏" = "Capture Current Screen";
 "截取鼠标所在屏幕并复制（按住 ⌥ 点击直接保存到默认目录）" = "Captures and copies the screen under the pointer (⌥-click to save straight to the default folder)";
 "桌面贴图" = "Pin to Desktop";
@@ -135,9 +135,12 @@
 "%@（%@）\n%@" = "%@ (%@)\n%@";
 "换 %@" = "Use %@";
 "一键将「%@」更换为零冲突组合键 %@" = "Change “%@” to the conflict-free shortcut %@";
+"忽略" = "Ignore";
+"若已在「%@」中取消或修改该热键，点击忽略此默认参考" = "Click to ignore this default reference if you removed or changed it in %@";
 "%@  %@（%@）" = "%@  %@ (%@)";
 "冲突中" = "Conflict";
 "找不到自定义热键？去「实测归属」按下现场抓取" = "Custom shortcut not listed? Press it in Live Test to find its owner";
+"恢复已忽略的 %@ 条默认参考" = "Restore %@ ignored default reference(s)";
 "正在实时监听… 剩余 %@ 秒（按 Esc 停止）" = "Listening… %@ s left (Esc to stop)";
 "按下任意快捷键，现场检测占用它的具体应用" = "Press any shortcut to find the app that uses it";
 "请直接按下你想检测的组合键（如 ⌥1、⌃⌘A、⌘␣）。若触发了其他软件的窗口或悬浮面板，MSnip 将立即捕获其名称。" = "Press the shortcut you want to check (e.g. ⌥1, ⌃⌘A, ⌘␣). If it opens another app's window or panel, MSnip shows that app's name.";
@@ -400,6 +403,7 @@
 "⚠ %@ 存在冲突" = "⚠ %@ has a conflict";
 "✓ 实测通过：%@ 可放心使用" = "✓ Test passed: %@ is free to use";
 "未触发任何后台应用，且与 macOS 系统热键及通用快捷键均无冲突。" = "No app reacted, and it does not conflict with macOS or common shortcuts.";
+"未触发任何后台应用，已同步消除 %@ 条对应默认参考预警。" = "No app reacted; cleared %@ matching default reference warning(s).";
 "✓ 实测通过：%@ 未被其他应用占用" = "✓ Test passed: no other app uses %@";
 "监听已超时（10 秒内未捕获响应）" = "Timed out (nothing reacted within 10 seconds)";
 "若刚按了某快捷键却毫无反应，可能是被无窗口的静默系统热键拦截；可点上方「开始按键实测」重试。" = "If you pressed a shortcut and nothing happened, a system shortcut without a window may have caught it. Click Start Live Test to try again.";
@@ -569,9 +573,9 @@
 "已被独占" = "Taken";
 "%@ 已被系统或其他常驻应用独占注册" = "%@ is registered exclusively by macOS or another background app";
 "「%@」已配置热键（%@），会直接冲突" = "%@ has this shortcut set (%@) and will conflict";
-"「%@」运行中 · %@默认热键，可能冲突" = "%@ is running · its default %@ shortcut may conflict";
+"「%@」运行中 · %@默认热键（若已取消可忽略）" = "%@ is running · default %@ shortcut (ignore if removed)";
 "%@已占用" = "Used by %@";
-"%@运行中" = "%@ running";
+"%@默认参考" = "%@ default";
 "通用快捷键" = "Standard shortcut";
 "%@ 会拦截前台应用的%@" = "%@ would block %@ in the frontmost app";
 "截图" = "Screenshot";
@@ -585,6 +589,15 @@
 "唤起对话" = "Open chat";
 "划词翻译" = "Translate selection";
 "输入翻译" = "Translate input";
+"迷你窗口" = "Mini window";
+"静默识字" = "Silent OCR";
+"自动划词开关" = "Auto-select toggle";
+"剪贴板翻译" = "Translate clipboard";
+"翻译并替换" = "Translate and replace";
+"润色并替换" = "Polish and replace";
+"截图识字" = "Screenshot OCR";
+"剪贴板识字" = "Clipboard OCR";
+"识字窗口" = "OCR window";
 "录屏菜单" = "Recording menu";
 "呼出" = "Open";
 "剪贴板历史" = "Clipboard history";
@@ -714,8 +727,8 @@
 "框选屏幕任意区域后立即原位替换译文" = "Select an area to translate it in place";
 "框选可滚动区域后直接开始长图自动拼接" = "Select a scrollable area to start a scrolling capture";
 "直接进入 GIF / MP4 选区录屏准备状态" = "Start selecting an area to record as GIF / MP4";
-"按设定的默认秒数启动悬浮倒计时，适合捕获菜单与悬停态" = "Start a countdown with the default delay, handy for menus and hover states";
-"一键截取鼠标所在显示器整屏，按设定复制或保存到默认目录" = "Capture the whole screen under the pointer, then copy or save it as configured";
+"倒计时 3 秒后冻结画面进入框选，适合捕获菜单与悬停态" = "Freeze the screen after a 3 s countdown to select menus and hover states";
+"一键截取鼠标所在显示器整屏并复制到剪贴板" = "Capture the entire display under the pointer and copy it to the clipboard";
 "框选数学公式直接识别并弹出 KaTeX 预览" = "Select a math formula to recognize it with a KaTeX preview";
 "一键暂藏或恢复桌面上所有置顶贴图窗口" = "Hide or show all pinned images";
 "按上一次截图的选区位置静默重截并复制到剪贴板" = "Recapture the last selected area and copy it";
@@ -732,7 +745,7 @@
 "贴到桌面" = "Pin to Desktop";
 "原位翻译（配 ⌥ 双栏流式窗）" = "Translate in place (⌥ side by side)";
 "切换录屏模式" = "Switch to recording";
-"退出截图（Esc 始终可用）" = "Exit capture (Esc always works)";
+"直接退出截图（Esc / 右键逐层退回）" = "Exit capture immediately (Esc / right-click steps back)";
 "矩形 / 椭圆 (+⇧)" = "Rectangle / ellipse (+⇧)";
 "箭头标注" = "Arrow";
 "画笔 / 荧光笔 (+⇧)" = "Pen / highlighter (+⇧)";
@@ -795,7 +808,8 @@
 
 /* Capture/DelayedCaptureController.swift */
 "已取消延时截图" = "Delayed capture canceled";
-"点击立即截图 · Esc 取消" = "Click to capture now · Esc to cancel";
+"即将冻结画面" = "Freezing screen";
+"立即冻结" = "Freeze Now";
 
 /* Capture/ScreenCapturer.swift */
 "无法识别目标显示器" = "Couldn't identify the target display";
@@ -813,7 +827,7 @@
 "翻译图中文字 (Y)" = "Translate text (Y)";
 "复制贴图图像 (⌘C)" = "Copy image (⌘C)";
 "保存到默认目录 (⌘S · 按住 ⇧ 点击另存为)" = "Save to default folder (⌘S · ⇧-click to Save As)";
-"关闭贴图 (Esc)" = "Close pin (Esc)";
+"关闭贴图 (Esc · 空白处双击 · 中键)" = "Close pin (Esc · double-click blank · middle-click)";
 
 /* Pin/PinManager.swift */
 "已解除 %@ 张贴图的鼠标穿透状态" = "Turned off click-through for %@ pin(s)";
@@ -855,7 +869,7 @@
 "自适应屏幕大小" = "Fit to Screen";
 "重置 100% 大小与不透明" = "Reset to 100% Size and Opacity";
 "切换半透明对照 (55%)" = "Toggle 55% Opacity";
-"关闭此贴图 (Esc)" = "Close This Pin (Esc)";
+"关闭此贴图 (Esc / 空白处双击)" = "Close This Pin (Esc / double-click blank)";
 "关闭全部贴图" = "Close All Pins";
 
 /* Translation/AppleNativeTranslator.swift */
@@ -1255,14 +1269,14 @@
 "滚轮 / 方向键" = "Scroll / arrows";
 "切窗口层级 / 1px 微调" = "Change window layer / nudge 1px";
 "切换回截图模式" = "Back to screenshot mode";
-"右键 / Esc" = "Right-click / Esc";
+"Esc · 右键" = "Esc · Right-click";
 "退出录屏" = "Exit recording";
 "↩ / 双击" = "↩ / double-click";
 "开始 3-2-1 倒计时录屏" = "Start recording after 3-2-1";
 "方向键" = "Arrows";
 "1px 微调录屏选区" = "Nudge the area 1px";
 "对齐窗口 / 上次选区" = "Snap to window / last area";
-"重选录屏区域" = "Reselect the area";
+"重选区域 / 直接退出" = "Reselect / quit";
 "复制色值 / 切格式" = "Copy color / change format";
 "像素测距 / 复制坐标" = "Measure / copy coordinates";
 "相对坐标 / 显隐放大镜" = "Relative coords / magnifier";
@@ -1283,8 +1297,7 @@
 "调工具大小 / 撤销" = "Tool size / undo";
 "识字 / 公式 / 翻译" = "OCR / formula / translate";
 "长截图 / 录制视频" = "Scrolling capture / record";
-"取消选框" = "Cancel selection";
-"录屏 · %@,%@  %@ × %@ px" = "Record · %@,%@  %@ × %@ px";
+"逐层退回 / 直接退出" = "Step back / quit";
 "圆角 %@%" = "Radius %@%";
 "发光边 %@%" = "Glow %@%";
 "另存为 / 其他位置…" = "Save As / Other Location…";
@@ -1350,7 +1363,7 @@
 "录屏 · " = "Record · ";
 
 /* Overlay/OverlaySnapAndLayers.swift */
-"  ·  %@ %@/%@ 滚轮切层" = "  ·  %@ %@/%@ scroll for layers";
+"· %@ %@/%@ · 滚轮" = "· %@ %@/%@ · Scroll";
 "全屏" = "Screen";
 "窗口" = "Window";
 "控件" = "Element";
@@ -1393,7 +1406,7 @@
 "贴到桌面 (%@ / %@)" = "Pin to desktop (%@ / %@)";
 "一键保存到默认目录 (%@ · ⌘S 另存为)" = "Save to the default folder (%@ · ⌘S to Save As)";
 "选择其他保存目录 / 另存为 (⌘S)" = "Choose another folder / Save As (⌘S)";
-"退出截图 (%@ / Esc / 右键)" = "Exit (%@ / Esc / right-click)";
+"直接退出截图 (%@)" = "Exit capture immediately (%@)";
 "复制到剪贴板 (%@ / ↩ / 双击选区)" = "Copy to the clipboard (%@ / ↩ / double-click the selection)";
 "拖动进度条调节大小（方向键 ↑↓←→ 或滚轮也可快速调大缩小）" = "Drag to set the size (arrow keys or the scroll wheel work too)";
 "矩形框 (R)" = "Rectangle (R)";
@@ -1421,7 +1434,7 @@
 "已开启：录屏显示点击波纹与按键提示（点击关闭）" = "On: recordings show click ripples and key presses (click to turn off)";
 "已关闭：点击开启录屏点击波纹与按键提示" = "Off: click to show click ripples and key presses";
 "切回截图工具栏 (%@)" = "Back to the screenshot toolbar (%@)";
-"退出录屏 (%@ / Esc)" = "Exit recording (%@ / Esc)";
+"直接退出录屏 (%@)" = "Exit recording immediately (%@)";
 "开始录制当前选区 (↩ / 双击选区)" = "Record the selection (↩ / double-click it)";
 
 /* Collage/CollageCanvasViews.swift */

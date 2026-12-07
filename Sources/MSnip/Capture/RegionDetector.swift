@@ -13,10 +13,10 @@ struct WindowSnapshotItem {
     let layer: Int
 }
 
-/// 高速精准三层区域探测器（PixPin 级瞬时整窗与内部卡片跟手架构）：
-/// 1. 完整覆盖外部窗口与 MSnip 自身可见窗口（设置/拼图/识字/贴图），支持标题栏/底栏/外框边距 0ms 直吸整窗；
-/// 2. 0ms 最新优先合并队列（Latest-Wins Coalescing）+ 空间缓存池，自动剔除无边框透明滚动层对整窗的切割；
-/// 3. 自适应圆角四边闭合 `VisualDetector` 兜底，杜绝两张内缩卡片之间的空白缝隙误判为幽灵横条。
+/// 高速精准三层区域探测器（120Hz 预索引直出 + 深层 AX + 视觉闭合架构）：
+/// 1. 抓屏并行阶段在后台对前台窗口（及悬停进入的其他窗口）做有预算的 AX 树 BFS 预索引并一次性视觉校验入池，高速扫屏 0ms 内存命中；
+/// 2. 单点精查支持 32 层深树（适配飞书 / Chrome / Electron）并与预索引候选联合，不丢侧栏按钮与无边框兄弟列表项；
+/// 3. 自适应圆角四边闭合 `VisualDetector` 与长边面板探测兜底，纯像素场景与非 AX 卡片同样精准。
 final class RegionDetector: @unchecked Sendable {
     private let windows: [WindowSnapshotItem]
     private let chrome: SystemChromeSnapshot
@@ -25,14 +25,19 @@ final class RegionDetector: @unchecked Sendable {
     private let axTrusted: Bool
     let hasOpenPopupMenu: Bool
 
-
     private let detectQueue = DispatchQueue(label: "top.xy.msnip.region.detect", qos: .userInteractive)
+    private let preindexQueue = DispatchQueue(label: "top.xy.msnip.region.preindex", qos: .userInitiated)
     private let stateLock = NSLock()
     private var appElementCache: [pid_t: AXUIElement] = [:]
     private var timeoutStrikes: [pid_t: Int] = [:]
-    /// 按独立窗口 ID 隔离的已校验区域缓存（只存已通过角色/视觉闭合校验的真实矩形，杜绝跨窗口污染与隐形 div 回跳）
+    /// 按独立窗口 ID 隔离的已校验区域缓存（只存已通过角色/兄弟排布/视觉闭合校验的真实矩形）
     private var spatialRectsByWindow: [CGWindowID: [SnapCacheEntry]] = [:]
+    private var rawPreindexedByWindow: [CGWindowID: [AXCandidate]] = [:]
+    private var rawPreindexStartedWindows: [CGWindowID] = []
+    private var verifiedPreindexStartedWindows: [CGWindowID] = []
+    private var verifiedPreindexedWindows: [CGWindowID] = []
     private var selfSubviewCandidatesByWindow: [CGWindowID: [AXCandidate]] = [:]
+    private var isCancelled = false
 
     private struct PendingQuery {
         let localPoint: CGPoint
@@ -107,17 +112,162 @@ final class RegionDetector: @unchecked Sendable {
             items.append(WindowSnapshotItem(windowID: winID, ownerPID: pid, ownerName: ownerName, globalBounds: rect, layer: layer))
         }
         let chrome = RegionAXPreindexer.captureSystemChrome(menuBarRects: menuBarRects, frontmostPID: frontPID, skipMenuBarScan: hasOpenPopupMenu)
-        return RegionDetector(
+        let detector = RegionDetector(
             windows: items,
             chrome: chrome,
             primaryScreenHeight: primaryH,
             hasOpenPopupMenu: hasOpenPopupMenu,
             initialSelfCandidatesByWindow: selfWindows.subviewCandidatesByWindowID
         )
+        // 不阻塞抓屏弹出：立刻在后台按前台优先顺序预索引顶层 3 个主要窗口（如飞书 + 后方终端），跨窗移动同样 0ms 命中
+        if !hasOpenPopupMenu {
+            var seeded: [WindowSnapshotItem] = []
+            if let frontPID, frontPID != selfPID,
+               let frontWin = items.first(where: { $0.ownerPID == frontPID && $0.layer == 0 && $0.globalBounds.width >= 160 && $0.globalBounds.height >= 120 }) {
+                seeded.append(frontWin)
+            }
+            for win in items where win.ownerPID != selfPID && win.layer == 0 && win.globalBounds.width >= 160 && win.globalBounds.height >= 120 {
+                if seeded.contains(where: { $0.windowID == win.windowID }) { continue }
+                seeded.append(win)
+                if seeded.count >= 3 { break }
+            }
+            for win in seeded { detector.scheduleRawPreindex(for: win) }
+        }
+        return detector
     }
 
     static func checkAccessibilityPermission(prompt: Bool) -> Bool {
         prompt ? AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt" as CFString: true] as CFDictionary) : AXIsProcessTrusted()
+    }
+
+    func cancelBackgroundWork() {
+        stateLock.lock()
+        isCancelled = true
+        pendingQuery = nil
+        pendingClick = nil
+        stateLock.unlock()
+    }
+
+    /// 屏幕像素采样器就绪后，将已启动后台预索引的可见窗口一次性校验入池，跨窗口扫屏立即享受 0ms 内存命中
+    func prepareVisibleWindows(in snapshot: ScreenSnapshot, onReady: @escaping @MainActor () -> Void) {
+        guard axTrusted else { return }
+        let sf = snapshot.screen.frame
+        let screenGlobal = CGRect(x: sf.minX, y: primaryScreenHeight - sf.maxY, width: sf.width, height: sf.height)
+        var scheduled = 0
+        for win in windows where win.ownerPID != selfPID && win.layer == 0
+            && win.globalBounds.intersects(screenGlobal)
+            && win.globalBounds.width >= 160 && win.globalBounds.height >= 120 {
+            enqueueVerification(for: win, in: snapshot, onReady: onReady)
+            scheduled += 1
+            if scheduled >= 3 { break }
+        }
+    }
+
+    /// 鼠标进入某窗口（或首帧展示）时在后台完成该窗口的 AX 预索引与像素校验，完成后通知覆盖层刷新
+    func prepareWindowIndex(at localPoint: CGPoint, in snapshot: ScreenSnapshot, onReady: @escaping @MainActor () -> Void) {
+        guard axTrusted, let map = resolveScreenMapping(at: localPoint, in: snapshot),
+              let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }),
+              topWin.ownerPID != selfPID else { return }
+        enqueueVerification(for: topWin, in: snapshot, onReady: onReady)
+    }
+
+    private func enqueueVerification(for topWin: WindowSnapshotItem, in snapshot: ScreenSnapshot, onReady: @escaping @MainActor () -> Void) {
+        let winID = topWin.windowID
+        stateLock.lock()
+        if isCancelled || verifiedPreindexedWindows.contains(winID) || verifiedPreindexStartedWindows.contains(winID) {
+            stateLock.unlock(); return
+        }
+        verifiedPreindexStartedWindows.append(winID)
+        if rawPreindexedByWindow[winID] == nil && !rawPreindexStartedWindows.contains(winID) {
+            rawPreindexStartedWindows.append(winID)
+        }
+        stateLock.unlock()
+
+        preindexQueue.async { [weak self] in
+            guard let self, !self.checkCancelled() else { return }
+            let raw = self.ensureRawPreindexed(for: topWin)
+            guard !self.checkCancelled() else { return }
+            self.verifyAndCommitPreindex(for: topWin, raw: raw, in: snapshot)
+            guard !self.checkCancelled() else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { onReady() } }
+        }
+    }
+
+    private func scheduleRawPreindex(for win: WindowSnapshotItem) {
+        guard axTrusted, win.ownerPID != selfPID else { return }
+        let winID = win.windowID
+        stateLock.lock()
+        if isCancelled || rawPreindexStartedWindows.contains(winID) {
+            stateLock.unlock(); return
+        }
+        rawPreindexStartedWindows.append(winID)
+        stateLock.unlock()
+        preindexQueue.async { [weak self] in
+            guard let self, !self.checkCancelled() else { return }
+            _ = self.ensureRawPreindexed(for: win)
+        }
+    }
+
+    private func ensureRawPreindexed(for win: WindowSnapshotItem) -> [AXCandidate] {
+        stateLock.lock()
+        if let existing = rawPreindexedByWindow[win.windowID] {
+            stateLock.unlock(); return existing
+        }
+        if (timeoutStrikes[win.ownerPID] ?? 0) >= 3 {
+            stateLock.unlock(); return []
+        }
+        let appElem = appElementUnlocked(for: win.ownerPID)
+        stateLock.unlock()
+
+        let raw = RegionAXPreindexer.preindexWindow(
+            appElem: appElem,
+            windowBounds: win.globalBounds,
+            shouldCancel: { [weak self] in self?.checkCancelled() ?? true }
+        )
+        stateLock.lock()
+        if rawPreindexedByWindow[win.windowID] == nil {
+            rawPreindexedByWindow[win.windowID] = raw
+        }
+        let stored = rawPreindexedByWindow[win.windowID] ?? raw
+        stateLock.unlock()
+        return stored
+    }
+
+    private func verifyAndCommitPreindex(for topWin: WindowSnapshotItem, raw: [AXCandidate], in snapshot: ScreenSnapshot) {
+        let sf = snapshot.screen.frame
+        let sb = CGRect(origin: .zero, size: sf.size)
+        let origin = CGPoint(x: sf.minX, y: primaryScreenHeight - sf.maxY)
+        let winLocal = toLocalRect(topWin.globalBounds, screenQuartzOrigin: origin).intersection(sb)
+        guard !winLocal.isNull, winLocal.width >= 24, winLocal.height >= 24 else { return }
+        let sampler = snapshot.sampler
+        let scale = snapshot.scaleFactor
+        let winArea = winLocal.width * winLocal.height
+
+        var entries: [SnapCacheEntry] = []
+        entries.reserveCapacity(min(raw.count, 256))
+        for cand in raw {
+            if checkCancelled() { return }
+            guard let res = Self.validateCandidate(cand, origin: origin, winLocal: winLocal, winArea: winArea,
+                                                   point: nil, nearRim: false, sampler: sampler, scale: scale) else { continue }
+            entries.append(res.entry)
+        }
+
+        stateLock.lock()
+        let pool = spatialRectsByWindow[topWin.windowID] ?? []
+        if !entries.isEmpty {
+            spatialRectsByWindow[topWin.windowID] = AutoSnapPolicy.mergeVerifiedCache(pool, confirmed: entries, at: nil, capacity: 360)
+        }
+        if !verifiedPreindexedWindows.contains(topWin.windowID) {
+            verifiedPreindexedWindows.append(topWin.windowID)
+        }
+        stateLock.unlock()
+    }
+
+    private func checkCancelled() -> Bool {
+        stateLock.lock()
+        let c = isCancelled
+        stateLock.unlock()
+        return c
     }
 
     private func resolveScreenMapping(at localPoint: CGPoint, in snapshot: ScreenSnapshot) -> (bounds: CGRect, origin: CGPoint, global: CGPoint)? {
@@ -136,40 +286,58 @@ final class RegionDetector: @unchecked Sendable {
     }
 
     func fastMemoryHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, windowOnly: Bool = false, panelsOnly: Bool = false)
-        -> (hierarchy: AutoSnapHierarchy, isComplete: Bool, hasFineHit: Bool, winRect: CGRect?) {
+        -> (hierarchy: AutoSnapHierarchy, isComplete: Bool, hasFineHit: Bool, hasLeafHit: Bool, isIndexed: Bool, winRect: CGRect?) {
         let sbFallback = CGRect(origin: .zero, size: snapshot.screen.frame.size)
-        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return (AutoSnapHierarchy([sbFallback]), true, false, nil) }
+        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else {
+            return (AutoSnapHierarchy([sbFallback]), true, false, false, true, nil)
+        }
         if let chromeStack = chrome.matchLocalStack(at: map.global, screenQuartzOrigin: map.origin, screenBoundsLocal: map.bounds) {
-            return (AutoSnapHierarchy(chromeStack), true, true, chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
+            return (AutoSnapHierarchy(chromeStack), true, true, true, true, chromeStack.count >= 2 ? chromeStack[chromeStack.count - 2] : nil)
         }
         guard let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }) else {
-            return (AutoSnapHierarchy([map.bounds]), false, false, nil)
+            return (AutoSnapHierarchy([map.bounds]), false, false, false, false, nil)
         }
         let winLocal = toLocalRect(topWin.globalBounds, screenQuartzOrigin: map.origin).intersection(map.bounds)
-        guard !winLocal.isNull, winLocal.width >= 24, winLocal.height >= 24 else { return (AutoSnapHierarchy([map.bounds]), false, false, nil) }
+        guard !winLocal.isNull, winLocal.width >= 24, winLocal.height >= 24 else {
+            return (AutoSnapHierarchy([map.bounds]), false, false, false, false, nil)
+        }
 
         var cands: [CGRect] = [winLocal, map.bounds]
         if windowOnly {
-            return (AutoSnapHierarchy(cands), false, false, winLocal)
+            return (AutoSnapHierarchy(cands), false, false, false, false, winLocal)
         }
         let nearRim = Self.isNearWindowRim(localPoint, in: winLocal)
-        var leaves: [CGRect] = []
+        var preferredLeaves: [CGRect] = []
+        var atomicLeaves: [CGRect] = []
         var panel: CGRect? = VisualDetector.isPanelShape(winLocal) ? winLocal : nil
-        stateLock.lock(); let pool = spatialRectsByWindow[topWin.windowID] ?? []; stateLock.unlock()
+        stateLock.lock()
+        let pool = spatialRectsByWindow[topWin.windowID] ?? []
+        let isIndexed = (topWin.ownerPID == selfPID) || verifiedPreindexedWindows.contains(topWin.windowID)
+        stateLock.unlock()
+
         for item in pool where item.rect.contains(map.global) && (!panelsOnly || item.isPanel) {
             let lr = toLocalRect(item.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
             guard !lr.isNull, lr.contains(localPoint), lr.width >= 16, lr.height >= 16,
                   item.isLeaf || !Self.isWindowChromeStrip(lr, in: winLocal),
                   !nearRim || (item.isLeaf && lr.width <= 120 && lr.height <= 48) else { continue }
             cands.append(lr)
-            if item.isLeaf { leaves.append(lr) }
+            if item.isLeaf {
+                preferredLeaves.append(lr)
+                atomicLeaves.append(lr)
+            } else if item.isRow {
+                preferredLeaves.append(lr)
+            }
             if item.isPanel, panel.map({ $0.contains(lr) }) ?? true { panel = lr }
         }
-        return (AutoSnapHierarchy(cands, panel: panel, leaves: leaves), false, cands.count > 2, winLocal)
+        let hierarchy = AutoSnapHierarchy(cands, panel: panel, leaves: preferredLeaves)
+        let preferred = hierarchy.preferredRect
+        let hasLeafHit = preferred.map { pref in atomicLeaves.contains { Self.isSameRegion($0, pref) } } ?? false
+        return (hierarchy, false, cands.count > 2, hasLeafHit, isIndexed, winLocal)
     }
 
     func requestLatestHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, forClick: Bool = false, completion: @escaping @MainActor (AutoSnapHierarchy, CGRect?) -> Void) {
         stateLock.lock()
+        if isCancelled { stateLock.unlock(); return }
         let query = PendingQuery(localPoint: localPoint, snapshot: snapshot, completion: completion)
         if forClick { pendingClick = query } else { pendingQuery = query }
         if isWorkerBusy { stateLock.unlock(); return }
@@ -178,29 +346,22 @@ final class RegionDetector: @unchecked Sendable {
         detectQueue.async { [weak self] in self?.drainPendingQueries() }
     }
 
-    func detectHierarchy(at localPoint: CGPoint, in snapshot: ScreenSnapshot, fastWindowOnly: Bool = false) -> [CGRect] {
-        let sbFallback = CGRect(origin: .zero, size: snapshot.screen.frame.size)
-        guard let map = resolveScreenMapping(at: localPoint, in: snapshot) else { return [sbFallback] }
-        if let chromeStack = chrome.matchLocalStack(at: map.global, screenQuartzOrigin: map.origin, screenBoundsLocal: map.bounds) { return chromeStack }
-        if fastWindowOnly {
-            if let topWin = windows.first(where: { $0.globalBounds.contains(map.global) }) {
-                let wl = toLocalRect(topWin.globalBounds, screenQuartzOrigin: map.origin).intersection(map.bounds)
-                if !wl.isNull, wl.width >= 24, wl.height >= 24 { return VisualDetector.normalizeHierarchy([wl, map.bounds]) }
-            }
-            return [map.bounds]
-        }
-        return computeFullHierarchy(at: localPoint, in: snapshot).hierarchy.rects
-    }
-
     private func drainPendingQueries() {
         while true {
             stateLock.lock()
+            if isCancelled {
+                isWorkerBusy = false
+                pendingQuery = nil
+                pendingClick = nil
+                stateLock.unlock()
+                return
+            }
             // 用户已点下的位置先于悬停查询；随后移动鼠标不能合并掉这次点击。
             guard let req = pendingClick ?? pendingQuery else { isWorkerBusy = false; stateLock.unlock(); return }
             if pendingClick != nil { pendingClick = nil } else { pendingQuery = nil }
             stateLock.unlock()
             let res = computeFullHierarchy(at: req.localPoint, in: req.snapshot)
-            Task { @MainActor in req.completion(res.hierarchy, res.winRect) }
+            DispatchQueue.main.async { MainActor.assumeIsolated { req.completion(res.hierarchy, res.winRect) } }
         }
     }
 
@@ -231,49 +392,41 @@ final class RegionDetector: @unchecked Sendable {
                 if topWin.ownerPID == selfPID {
                     sourceCandidates = (selfSubviewCandidatesByWindow[topWin.windowID] ?? []).filter { $0.rect.contains(map.global) }
                 } else if axTrusted {
-                    sourceCandidates = queryAXRaw(pid: topWin.ownerPID, at: map.global, clampTo: topWin.globalBounds)
+                    let live = queryAXRaw(pid: topWin.ownerPID, at: map.global, clampTo: topWin.globalBounds)
+                    stateLock.lock()
+                    let preindexed = (rawPreindexedByWindow[topWin.windowID] ?? []).filter { $0.rect.contains(map.global) }
+                    stateLock.unlock()
+                    sourceCandidates = Self.mergeAXCandidates(live: live, preindexed: preindexed)
                 } else {
                     sourceCandidates = []
                 }
 
-                // 外框独立于光标下的小控件与后续局部扫描，命中按钮时也保留面板这一层。
+                // 外框独立于光标下的小控件与后续局部扫描，命中按钮或内部卡片时也把完整抽屉/弹窗外框保留在层级与缓存中。
+                var detectedPanels: [CGRect] = []
                 if !nearRim {
                     let panes = sourceCandidates.filter(\.isPanelContainer).map {
                         toLocalRect($0.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
                     }
-                    panel = VisualDetector.enclosingPanel(at: localPoint, within: winLocal, sampler: sampler,
-                                                          scale: snapshot.scaleFactor, semanticFrames: panes)
+                    detectedPanels = VisualDetector.enclosingPanels(at: localPoint, within: winLocal, sampler: sampler,
+                                                                    scale: snapshot.scaleFactor, semanticFrames: panes)
+                    panel = detectedPanels.first
+                    cands.append(contentsOf: detectedPanels)
                 }
                 if panel == nil, VisualDetector.isPanelShape(winLocal) { panel = winLocal }
 
                 for cand in sourceCandidates {
-                    let lr = toLocalRect(cand.rect, screenQuartzOrigin: map.origin).intersection(winLocal)
-                    guard !lr.isNull, lr.contains(localPoint) else { continue }
-                    if !cand.isLeafControl && Self.isWindowChromeStrip(lr, in: winLocal) { continue }
-                    if nearRim && !(cand.isLeafControl && lr.width <= 120 && lr.height <= 48) { continue }
-
-                    let area = lr.width * lr.height
-                    let areaRatio = area / max(1, winArea)
-                    if areaRatio >= 0.96 { continue }
-
-                    // 真实紧凑交互控件（图标按钮/标签/输入框）与中小图片直接信任；所有结构容器（AXGroup/AXScrollArea/AXWebArea/AXRow 等）无论大小一律校验可见像素边界
-                    let isCompactControl = cand.isLeafControl
-                        && ((lr.width <= 240 && lr.height <= 64) || (lr.width <= 480 && lr.height <= 44))
-                    let isCompactMedia = cand.isMediaLeaf && lr.width >= 18 && lr.height >= 18 && areaRatio < 0.35
-                    if !isCompactControl && !isCompactMedia {
-                        guard lr.width >= 32, lr.height >= 24,
-                              VisualDetector.hasVisualBoundary(lr, within: winLocal, sampler: sampler, scale: snapshot.scaleFactor) else {
-                            continue
-                        }
-                    } else {
+                    guard let res = Self.validateCandidate(cand, origin: map.origin, winLocal: winLocal, winArea: winArea,
+                                                           point: localPoint, nearRim: nearRim, sampler: sampler, scale: snapshot.scaleFactor) else { continue }
+                    if res.isLeaf {
                         hasCompactLeafHit = true
-                        leaves.append(lr)
+                        leaves.append(res.localRect)
+                    } else if cand.isSiblingItem {
+                        leaves.append(res.localRect)
                     }
-
-                    cands.append(lr)
-                    let verifiedGlobal = CGRect(x: lr.minX + map.origin.x, y: lr.minY + map.origin.y, width: lr.width, height: lr.height)
-                    verifiedCacheEntries.append(SnapCacheEntry(rect: verifiedGlobal, isLeaf: isCompactControl || isCompactMedia))
-                    if smallestInner == nil || area < (smallestInner!.width * smallestInner!.height) { smallestInner = lr }
+                    cands.append(res.localRect)
+                    verifiedCacheEntries.append(res.entry)
+                    let area = res.localRect.width * res.localRect.height
+                    if smallestInner == nil || area < (smallestInner!.width * smallestInner!.height) { smallestInner = res.localRect }
                 }
 
                 let outer = panel ?? winLocal
@@ -289,19 +442,85 @@ final class RegionDetector: @unchecked Sendable {
                     }
                 }
 
-                if let panel, panel != winLocal {
-                    let global = panel.offsetBy(dx: map.origin.x, dy: map.origin.y)
+                for dp in detectedPanels where dp != winLocal {
+                    let global = dp.offsetBy(dx: map.origin.x, dy: map.origin.y)
                     verifiedCacheEntries.append(SnapCacheEntry(rect: global, isLeaf: false, isPanel: true))
                 }
                 // 这次探测是光标所在点的权威结果：包含该点却没被确认的旧缓存框一并清掉（贴窗口边缘时过滤更严，不据此删除）
                 storeVerifiedCache(verifiedCacheEntries, for: topWin.windowID, at: nearRim ? nil : map.global)
             }
         } else {
-            panel = VisualDetector.enclosingPanel(at: localPoint, within: map.bounds, sampler: sampler, scale: snapshot.scaleFactor)
+            let desktopPanels = VisualDetector.enclosingPanels(at: localPoint, within: map.bounds, sampler: sampler, scale: snapshot.scaleFactor)
+            panel = desktopPanels.first
+            cands.append(contentsOf: desktopPanels)
             cands.append(contentsOf: VisualDetector.detectVisualRects(at: localPoint, within: panel ?? map.bounds, sampler: sampler, scale: snapshot.scaleFactor))
         }
 
         return (AutoSnapHierarchy(cands, panel: panel, leaves: leaves), winLocalOut)
+    }
+
+    /// 合并单点 AX 与 BFS 预索引候选：同框合并保留更强语义（如预索引发现的侧栏按钮与兄弟列表行标记）
+    private static func mergeAXCandidates(live: [AXCandidate], preindexed: [AXCandidate]) -> [AXCandidate] {
+        guard !preindexed.isEmpty else { return live }
+        guard !live.isEmpty else { return preindexed }
+        var merged = live
+        for p in preindexed {
+            if let idx = merged.firstIndex(where: { isSameRegion($0.rect, p.rect) }) {
+                let cur = merged[idx]
+                merged[idx] = AXCandidate(
+                    rect: cur.rect,
+                    isLeafControl: cur.isLeafControl || p.isLeafControl,
+                    isMediaLeaf: cur.isMediaLeaf || p.isMediaLeaf,
+                    isPanelContainer: cur.isPanelContainer || p.isPanelContainer,
+                    isSiblingItem: cur.isSiblingItem || p.isSiblingItem
+                )
+            } else {
+                merged.append(p)
+            }
+        }
+        return merged
+    }
+
+    private static func validateCandidate(
+        _ cand: AXCandidate,
+        origin: CGPoint,
+        winLocal: CGRect,
+        winArea: CGFloat,
+        point: CGPoint?,
+        nearRim: Bool,
+        sampler: PixelSampler,
+        scale: CGFloat
+    ) -> (localRect: CGRect, isLeaf: Bool, entry: SnapCacheEntry)? {
+        let lr = CGRect(x: cand.rect.origin.x - origin.x, y: cand.rect.origin.y - origin.y,
+                        width: cand.rect.width, height: cand.rect.height).intersection(winLocal)
+        guard !lr.isNull, lr.width >= 16, lr.height >= 16 else { return nil }
+        if let point, !lr.contains(point) { return nil }
+        if !cand.isLeafControl && isWindowChromeStrip(lr, in: winLocal) { return nil }
+        if nearRim && !(cand.isLeafControl && lr.width <= 120 && lr.height <= 48) { return nil }
+        let areaRatio = (lr.width * lr.height) / max(1, winArea)
+        guard areaRatio < 0.96 else { return nil }
+        let isLeaf = isTrustedLeaf(cand, localRect: lr, areaRatio: areaRatio)
+        if !isLeaf && !cand.isSiblingItem {
+            guard lr.width >= 32, lr.height >= 24,
+                  VisualDetector.hasVisualBoundary(lr, within: winLocal, sampler: sampler, scale: scale) else { return nil }
+        }
+        let isPanel = (cand.isPanelContainer && (point != nil || (lr.width >= 96 && lr.height >= 160 && lr.width <= winLocal.width * 0.85)))
+            || VisualDetector.isPanelShape(lr)
+        let globalRect = CGRect(x: lr.minX + origin.x, y: lr.minY + origin.y, width: lr.width, height: lr.height)
+        return (lr, isLeaf, SnapCacheEntry(rect: globalRect, isLeaf: isLeaf, isPanel: isPanel, isRow: cand.isSiblingItem))
+    }
+
+    private static func isTrustedLeaf(_ cand: AXCandidate, localRect lr: CGRect, areaRatio: CGFloat) -> Bool {
+        let isCompactControl = cand.isLeafControl
+            && ((lr.width <= 280 && lr.height <= 72)
+                || (lr.width <= 680 && lr.height <= 56)
+                || (lr.width <= 760 && lr.height <= 120 && areaRatio < 0.35))
+        let isCompactMedia = cand.isMediaLeaf && lr.width >= 18 && lr.height >= 18 && areaRatio < 0.45
+        return isCompactControl || isCompactMedia
+    }
+
+    private static func isSameRegion(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
     }
 
     private static func isNearWindowRim(_ pt: CGPoint, in win: CGRect) -> Bool {
@@ -316,12 +535,19 @@ final class RegionDetector: @unchecked Sendable {
         return fullW && touchesBarEdge && r.height <= 72.0
     }
 
+    private func appElementUnlocked(for pid: pid_t) -> AXUIElement {
+        if let cached = appElementCache[pid] { return cached }
+        let el = AXUIElementCreateApplication(pid)
+        // Electron/Chromium 首次唤醒 AX 树约 25ms，60ms 超时避免冷启动误触发 timeoutStrikes
+        AXUIElementSetMessagingTimeout(el, 0.060)
+        appElementCache[pid] = el
+        return el
+    }
+
     private func queryAXRaw(pid: pid_t, at globalPoint: CGPoint, clampTo windowBounds: CGRect) -> [AXCandidate] {
         stateLock.lock()
         if (timeoutStrikes[pid] ?? 0) >= 3 { stateLock.unlock(); return [] }
-        let appElem: AXUIElement = appElementCache[pid] ?? {
-            let el = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(el, 0.024); appElementCache[pid] = el; return el
-        }()
+        let appElem = appElementUnlocked(for: pid)
         stateLock.unlock()
 
         var timedOut = false
@@ -340,321 +566,11 @@ final class RegionDetector: @unchecked Sendable {
         stateLock.lock()
         let pool = spatialRectsByWindow[windowID] ?? []
         guard !(entries.isEmpty && pool.isEmpty) else { stateLock.unlock(); return }
-        spatialRectsByWindow[windowID] = AutoSnapPolicy.mergeVerifiedCache(pool, confirmed: entries, at: globalPoint)
+        spatialRectsByWindow[windowID] = AutoSnapPolicy.mergeVerifiedCache(pool, confirmed: entries, at: globalPoint, capacity: 360)
         stateLock.unlock()
     }
 
     private func toLocalRect(_ globalRect: CGRect, screenQuartzOrigin: CGPoint) -> CGRect {
         CGRect(x: globalRect.origin.x - screenQuartzOrigin.x, y: globalRect.origin.y - screenQuartzOrigin.y, width: globalRect.width, height: globalRect.height)
-    }
-}
-
-// MARK: - 窗口与辅助功能元素异步预索引
-
-/// 辅助功能层级候选（携带控件语义角色，供视觉边界校验精准区分真实交互控件与隐形布局容器）
-struct AXCandidate: Sendable {
-    let rect: CGRect
-    let isLeafControl: Bool
-    let isMediaLeaf: Bool
-    let isPanelContainer: Bool
-}
-
-/// MSnip 自身可见窗口与内部卡片/控件的零 IPC 预快照（Quartz 全局坐标）
-struct SelfWindowsSnapshot: Sendable {
-    let windowBoundsByID: [CGWindowID: CGRect]
-    let subviewCandidatesByWindowID: [CGWindowID: [AXCandidate]]
-    static let empty = SelfWindowsSnapshot(windowBoundsByID: [:], subviewCandidatesByWindowID: [:])
-}
-
-/// 系统程序坞（Dock）与顶部菜单栏的预索引几何快照（Quartz 全局坐标）
-struct SystemChromeSnapshot {
-    let dockBarRect: CGRect?
-    let dockItemRects: [CGRect]
-    let menuBarRects: [CGRect]
-    let menuBarItemRects: [CGRect]
-
-    static let empty = SystemChromeSnapshot(dockBarRect: nil, dockItemRects: [], menuBarRects: [], menuBarItemRects: [])
-
-    /// 在 0.005ms 内匹配程序坞（Dock 胶囊 / 单个 App 图标）或顶部菜单栏（菜单项 / 状态栏图标）
-    func matchLocalStack(at globalPoint: CGPoint, screenQuartzOrigin origin: CGPoint, screenBoundsLocal: CGRect) -> [CGRect]? {
-        let toLocal: (CGRect) -> CGRect = { r in
-            CGRect(x: r.minX - origin.x, y: r.minY - origin.y, width: r.width, height: r.height).intersection(screenBoundsLocal)
-        }
-        let hitDockItem = dockItemRects.first(where: { $0.contains(globalPoint) })
-        let hitDockBar = dockBarRect.flatMap { $0.contains(globalPoint) ? $0 : nil }
-        if hitDockItem != nil || hitDockBar != nil {
-            var cands: [CGRect] = [screenBoundsLocal]
-            if let bar = dockBarRect { let lr = toLocal(bar); if !lr.isNull { cands.append(lr) } }
-            if let item = hitDockItem { let lr = toLocal(item); if !lr.isNull { cands.append(lr) } }
-            return VisualDetector.normalizeHierarchy(cands)
-        }
-        let hitMenuBar = menuBarRects.first(where: { $0.contains(globalPoint) })
-        let hitMenuItem = menuBarItemRects.first(where: { $0.contains(globalPoint) })
-        if hitMenuBar != nil || hitMenuItem != nil {
-            var cands: [CGRect] = [screenBoundsLocal]
-            if let bar = hitMenuBar { let lr = toLocal(bar); if !lr.isNull { cands.append(lr) } }
-            if let item = hitMenuItem { let lr = toLocal(item); if !lr.isNull { cands.append(lr) } }
-            return VisualDetector.normalizeHierarchy(cands)
-        }
-        return nil
-    }
-}
-
-/// 辅助功能（AX）预索引与精准控件树查询引擎：
-/// 1. 抓屏前 2~4ms 一次性预取程序坞 `AXList` + 全部 `AXDockItem`、顶部菜单栏与控制中心状态栏图标；
-/// 2. 完整信任 macOS 原生控件边界（含 16×16 小图标、按钮、卡片、分栏与滚动区），像 PixPin 一样精准吸附。
-enum RegionAXPreindexer {
-    private static let ignoredAXRoles: Set<String> = """
-    AXStaticText AXInlineText AXLink AXHeading AXParagraph AXScrollBar AXValueIndicator AXSplitter \
-    AXMenuItemMarkChar AXMenuBar AXListMarker AXTextMarkerRange AXRuler AXRulerMarker AXGrowArea \
-    AXBusyIndicator AXProgressIndicator AXWindow AXApplication
-    """.wordSet
-
-    private static let fineLeafRoles: Set<String> = """
-    AXButton AXDockItem AXMenuBarItem AXCheckBox AXRadioButton AXPopUpButton AXTextField AXSearchField \
-    AXTabButton AXDisclosureTriangle AXColorWell AXSlider AXMenuButton AXSegmentedControl AXIncrementor AXComboBox
-    """.wordSet
-
-    private static let panelRoles: Set<String> = "AXWebArea AXDrawer AXSheet AXPopover".wordSet
-
-    private static let mediaLeafRoles: Set<String> = ["AXImage"]
-
-    private static let batchedAttrs: CFArray = [
-        kAXRoleAttribute as CFString,
-        kAXPositionAttribute as CFString,
-        kAXSizeAttribute as CFString,
-        kAXParentAttribute as CFString
-    ] as CFArray
-
-    private static let boundsAttrs: CFArray = [
-        kAXPositionAttribute as CFString,
-        kAXSizeAttribute as CFString
-    ] as CFArray
-
-    /// 在冻结抓屏并行阶段预扫描程序坞与顶部状态栏（全量缓存 + 严格 45ms 总预算 + 逐元素 15ms 超时，绝不因外部菜单阻塞）
-    static func captureSystemChrome(
-        menuBarRects: [CGRect],
-        frontmostPID: pid_t?,
-        skipMenuBarScan: Bool = false
-    ) -> SystemChromeSnapshot {
-        guard AXIsProcessTrusted() else {
-            return SystemChromeSnapshot(dockBarRect: nil, dockItemRects: [], menuBarRects: menuBarRects, menuBarItemRects: [])
-        }
-        let deadline = CFAbsoluteTimeGetCurrent() + 0.045
-        let (dockBar, dockItems) = scanDock(deadline: deadline)
-        let menuItems = skipMenuBarScan ? [] : scanMenuBarItems(frontmostPID: frontmostPID, deadline: deadline)
-        return SystemChromeSnapshot(
-            dockBarRect: dockBar,
-            dockItemRects: dockItems,
-            menuBarRects: menuBarRects,
-            menuBarItemRects: menuItems
-        )
-    }
-
-    /// 按单点位置查询目标应用窗口内的带语义 AX 控件层级链（返回全局坐标候选数组）
-    static func queryHierarchy(
-        appElem: AXUIElement,
-        at globalPoint: CGPoint,
-        clampTo windowBounds: CGRect,
-        timedOut: inout Bool
-    ) -> [AXCandidate] {
-        let t0 = CFAbsoluteTimeGetCurrent()
-        var hitRef: AXUIElement?
-        let status = AXUIElementCopyElementAtPosition(appElem, Float(globalPoint.x), Float(globalPoint.y), &hitRef)
-        if status == .cannotComplete, (CFAbsoluteTimeGetCurrent() - t0) >= 0.018 {
-            timedOut = true
-            return []
-        }
-        guard status == .success, var current = hitRef else { return [] }
-
-        var candidates: [AXCandidate] = []
-        let deadline = t0 + 0.045
-        for _ in 0..<10 {
-            // 已经成功命中真实节点后的父链遍历超时仅提前收敛，不误判为整进程卡死封禁（避免 Chrome/Electron 误触发 timeoutStrikes）
-            if CFAbsoluteTimeGetCurrent() >= deadline { break }
-            setFastTimeout(current, 0.015)
-            var valuesRef: CFArray?
-            let err = AXUIElementCopyMultipleAttributeValues(current, batchedAttrs, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef)
-            guard err == .success, let arr = valuesRef as? [AnyObject], arr.count == 4 else { break }
-
-            let role = (arr[0] as? String) ?? ""
-            if role == "AXWindow" || role == "AXApplication" { break }
-            if !ignoredAXRoles.contains(role), let rawRect = unpackBounds(posObj: arr[1], sizeObj: arr[2]) {
-                let clamped = rawRect.intersection(windowBounds)
-                let isLeaf = fineLeafRoles.contains(role)
-                let isMedia = mediaLeafRoles.contains(role)
-                let minW: CGFloat = (isLeaf || isMedia) ? 16 : 36
-                let minH: CGFloat = (isLeaf || isMedia) ? 16 : 26
-                let maxAspectH: CGFloat = (isLeaf || isMedia) ? 20 : 18
-                let maxAspectV: CGFloat = (isLeaf || isMedia) ? 14 : 12
-                let aspectOK = clamped.width <= clamped.height * maxAspectH && clamped.height <= clamped.width * maxAspectV
-                if !clamped.isNull, clamped.contains(globalPoint), clamped.width >= minW, clamped.height >= minH, aspectOK {
-                    candidates.append(AXCandidate(rect: clamped, isLeafControl: isLeaf, isMediaLeaf: isMedia, isPanelContainer: panelRoles.contains(role)))
-                }
-            }
-
-            let parentObj = arr[3]
-            guard CFGetTypeID(parentObj) == AXUIElementGetTypeID() else { break }
-            current = (parentObj as! AXUIElement)
-        }
-        return candidates
-    }
-
-    // MARK: - Dock & Menu Bar Pre-Scan
-
-    private static func scanDock(deadline: CFAbsoluteTime) -> (CGRect?, [CGRect]) {
-        guard CFAbsoluteTimeGetCurrent() < deadline,
-              let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
-            return (nil, [])
-        }
-        let appEl = AXUIElementCreateApplication(dockApp.processIdentifier)
-        setFastTimeout(appEl, 0.020)
-
-        var childrenRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appEl, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-              let children = childrenRef as? [AXUIElement] else {
-            return (nil, [])
-        }
-
-        for child in children {
-            if CFAbsoluteTimeGetCurrent() >= deadline { break }
-            setFastTimeout(child, 0.015)
-            var roleRef: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleRef) == .success,
-                  (roleRef as? String) == "AXList" else { continue }
-            let barRect = readBounds(of: child)
-            var itemRefs: CFTypeRef?
-            var itemRects: [CGRect] = []
-            if CFAbsoluteTimeGetCurrent() < deadline,
-               AXUIElementCopyAttributeValue(child, kAXChildrenAttribute as CFString, &itemRefs) == .success,
-               let items = itemRefs as? [AXUIElement] {
-                itemRects.reserveCapacity(items.count)
-                for item in items {
-                    if CFAbsoluteTimeGetCurrent() >= deadline { break }
-                    if let r = readBounds(of: item), r.width >= 16, r.height >= 16 {
-                        itemRects.append(r)
-                    }
-                }
-            }
-            let resolvedBar: CGRect? = {
-                if let b = barRect, b.width >= 60, b.height >= 24, b.width < 4000, b.height < 260 { return b }
-                guard let first = itemRects.first else { return nil }
-                let union = itemRects.dropFirst().reduce(first) { $0.union($1) }
-                return union.insetBy(dx: -8, dy: -6)
-            }()
-            return (resolvedBar, itemRects)
-        }
-        return (nil, [])
-    }
-
-    private static func scanMenuBarItems(frontmostPID: pid_t?, deadline: CFAbsoluteTime) -> [CGRect] {
-        var rects: [CGRect] = []
-        let selfPID = ProcessInfo.processInfo.processIdentifier
-        if CFAbsoluteTimeGetCurrent() < deadline, let pid = frontmostPID, pid > 0, pid != selfPID {
-            let appEl = AXUIElementCreateApplication(pid)
-            setFastTimeout(appEl, 0.015)
-            appendMenuBarChildren(from: appEl, attr: kAXMenuBarAttribute, deadline: deadline, into: &rects)
-        }
-        let statusBundles = ["com.apple.controlcenter", "com.apple.systemuiserver"]
-        for bid in statusBundles {
-            if CFAbsoluteTimeGetCurrent() >= deadline { break }
-            for app in NSRunningApplication.runningApplications(withBundleIdentifier: bid) {
-                if CFAbsoluteTimeGetCurrent() >= deadline { break }
-                let el = AXUIElementCreateApplication(app.processIdentifier)
-                setFastTimeout(el, 0.015)
-                appendMenuBarChildren(from: el, attr: "AXExtrasMenuBar", deadline: deadline, into: &rects)
-                appendMenuBarChildren(from: el, attr: kAXMenuBarAttribute, deadline: deadline, into: &rects)
-            }
-        }
-        return rects
-    }
-
-    private static func appendMenuBarChildren(
-        from appEl: AXUIElement,
-        attr: String,
-        deadline: CFAbsoluteTime,
-        into out: inout [CGRect]
-    ) {
-        guard CFAbsoluteTimeGetCurrent() < deadline else { return }
-        var barRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appEl, attr as CFString, &barRef) == .success,
-              let rawBar = barRef, CFGetTypeID(rawBar) == AXUIElementGetTypeID() else { return }
-        let barEl = unsafeBitCast(rawBar, to: AXUIElement.self)
-        setFastTimeout(barEl, 0.015)
-        var kidsRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(barEl, kAXChildrenAttribute as CFString, &kidsRef) == .success,
-              let kids = kidsRef as? [AXUIElement] else { return }
-        for kid in kids {
-            if CFAbsoluteTimeGetCurrent() >= deadline { break }
-            if let r = readBounds(of: kid), r.width >= 14, r.height >= 14, r.height <= 48 {
-                out.append(r)
-            }
-        }
-    }
-
-    private static func setFastTimeout(_ el: AXUIElement, _ seconds: Float = 0.015) {
-        AXUIElementSetMessagingTimeout(el, seconds)
-    }
-
-    private static func readBounds(of el: AXUIElement) -> CGRect? {
-        setFastTimeout(el, 0.015)
-        var valuesRef: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(el, boundsAttrs, AXCopyMultipleAttributeOptions(rawValue: 0), &valuesRef) == .success,
-              let arr = valuesRef as? [AnyObject], arr.count == 2 else { return nil }
-        return unpackBounds(posObj: arr[0], sizeObj: arr[1])
-    }
-
-    private static func unpackBounds(posObj: AnyObject, sizeObj: AnyObject) -> CGRect? {
-        guard CFGetTypeID(posObj) == AXValueGetTypeID(), CFGetTypeID(sizeObj) == AXValueGetTypeID() else { return nil }
-        var pt = CGPoint.zero, sz = CGSize.zero
-        guard AXValueGetValue(posObj as! AXValue, .cgPoint, &pt), AXValueGetValue(sizeObj as! AXValue, .cgSize, &sz) else { return nil }
-        return CGRect(origin: pt, size: sz)
-    }
-
-    /// 在 `@MainActor` 抓屏瞬间直接提取 MSnip 自身可见窗口（如设置窗、拼图窗、OCR 窗、贴图窗）及内部有界控件（0.02ms 纯内存，免自进程 AX 死锁）
-    @MainActor
-    static func captureSelfWindows(primaryScreenHeight: CGFloat) -> SelfWindowsSnapshot {
-        var winMap: [CGWindowID: CGRect] = [:]
-        var candsByWin: [CGWindowID: [AXCandidate]] = [:]
-        func toQuartz(_ sr: NSRect) -> CGRect {
-            CGRect(x: sr.minX, y: primaryScreenHeight - sr.maxY, width: sr.width, height: sr.height)
-        }
-        for win in NSApp.windows where win.isVisible && win.alphaValue > 0.05 {
-            guard win.windowNumber > 0, let winID = CGWindowID(exactly: win.windowNumber) else { continue }
-            if win is OverlayWindow || win.level.rawValue >= NSWindow.Level.statusBar.rawValue { continue }
-            let screenWinFrame = (win as? PinWindow)?.imageScreenFrame ?? win.frame
-            guard screenWinFrame.width >= 24, screenWinFrame.height >= 24 else { continue }
-            let qWin = toQuartz(screenWinFrame)
-            winMap[winID] = qWin
-            guard !(win is PinWindow), let root = win.contentView else { continue }
-            var cands: [AXCandidate] = []
-            collectVisualSubviewRects(in: root, window: win, windowQuartz: qWin, toQuartz: toQuartz, into: &cands)
-            if !cands.isEmpty { candsByWin[winID] = cands }
-        }
-        return SelfWindowsSnapshot(windowBoundsByID: winMap, subviewCandidatesByWindowID: candsByWin)
-    }
-
-    @MainActor
-    private static func collectVisualSubviewRects(
-        in view: NSView, window: NSWindow, windowQuartz: CGRect,
-        toQuartz: (NSRect) -> CGRect, into out: inout [AXCandidate]
-    ) {
-        guard !view.isHidden, view.alphaValue > 0.05, out.count < 200 else { return }
-        let isPureLayoutWrapper = (view is NSScrollView) || (view is NSClipView) || (view is NSTextField)
-            || (view is GeekFlippedView) || (view === window.contentView)
-        if !isPureLayoutWrapper && view.bounds.width >= 18 && view.bounds.height >= 16 {
-            let inWin = view.convert(view.bounds, to: nil).intersection(window.contentView?.bounds ?? .zero)
-            if !inWin.isNull && inWin.width >= 18 && inWin.height >= 16 {
-                let q = toQuartz(window.convertToScreen(inWin)).intersection(windowQuartz)
-                let areaRatio = (q.width * q.height) / max(1, windowQuartz.width * windowQuartz.height)
-                if !q.isNull && areaRatio < 0.94 {
-                    let isLeaf = (view is NSControl)
-                    out.append(AXCandidate(rect: q, isLeafControl: isLeaf, isMediaLeaf: view is NSImageView, isPanelContainer: false))
-                }
-            }
-        }
-        for sub in view.subviews {
-            collectVisualSubviewRects(in: sub, window: window, windowQuartz: windowQuartz, toQuartz: toQuartz, into: &out)
-        }
     }
 }

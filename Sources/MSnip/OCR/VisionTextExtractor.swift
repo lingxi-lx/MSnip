@@ -7,12 +7,17 @@ import Vision
 import VisionKit
 
 /// 离线识别结构化输出（含多语种文本、二维码/条码载荷、表格结构、双模式排版文本及可复用的系统实况分析句柄）
-struct OCRRecognitionOutput: @unchecked Sendable {
+final class OCRRecognitionOutput: @unchecked Sendable {
     let qrPayloads: [String]
     let preservedText: String
     let mergedText: String
     let tableResult: OCRTableResult?
     let liveAnalysisObject: AnyObject?
+
+    init(qrPayloads: [String], preservedText: String, mergedText: String, tableResult: OCRTableResult?, liveAnalysisObject: AnyObject?) {
+        self.qrPayloads = qrPayloads; self.preservedText = preservedText; self.mergedText = mergedText
+        self.tableResult = tableResult; self.liveAnalysisObject = liveAnalysisObject
+    }
 
     var isEmpty: Bool {
         preservedText.isEmpty && qrPayloads.isEmpty

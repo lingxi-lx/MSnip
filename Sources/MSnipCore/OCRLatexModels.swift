@@ -349,27 +349,26 @@ public enum LatexPostProcessor {
             ("Γ", "\\Gamma "), ("Δ", "\\Delta "), ("Θ", "\\Theta "), ("Λ", "\\Lambda "),
             ("Π", "\\Pi "), ("Σ", "\\Sigma "), ("Φ", "\\Phi "), ("Ψ", "\\Psi "), ("Ω", "\\Omega ")
         ]
-        let supMap: [Character: Character] = [
-            "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
-            "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁺": "+", "⁻": "-", "ⁿ": "n"
-        ]
-        let subMap: [Character: Character] = [
-            "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
-            "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9", "₊": "+", "₋": "-"
-        ]
+        func mapPair(_ c: Character, table: String) -> Character? {
+            var it = table.makeIterator()
+            while let k = it.next(), let v = it.next() { if k == c { return v } }
+            return nil
+        }
+        let supTable = "⁰0¹1²2³3⁴4⁵5⁶6⁷7⁸8⁹9⁺+⁻-ⁿn"
+        let subTable = "₀0₁1₂2₃3₄4₅5₆6₇7₈8₉9₊+₋-"
 
         // 先折叠连续 Unicode 上标 / 下标为 ^{...} / _{...}
         var out = ""
         let chars = Array(trimmed)
         var i = 0
         while i < chars.count {
-            if supMap[chars[i]] != nil {
+            if mapPair(chars[i], table: supTable) != nil {
                 var run = ""
-                while i < chars.count, let m = supMap[chars[i]] { run.append(m); i += 1 }
+                while i < chars.count, let m = mapPair(chars[i], table: supTable) { run.append(m); i += 1 }
                 out += (run.count == 1) ? "^\(run)" : "^{\(run)}"
-            } else if subMap[chars[i]] != nil {
+            } else if mapPair(chars[i], table: subTable) != nil {
                 var run = ""
-                while i < chars.count, let m = subMap[chars[i]] { run.append(m); i += 1 }
+                while i < chars.count, let m = mapPair(chars[i], table: subTable) { run.append(m); i += 1 }
                 out += (run.count == 1) ? "_\(run)" : "_{\(run)}"
             } else {
                 out.append(chars[i])

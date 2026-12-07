@@ -1,16 +1,18 @@
 import CoreGraphics
 import Foundation
 
-/// 截图界面自动吸附的一条已校验缓存：屏幕坐标下的框，以及它是不是紧凑控件或图片这类叶子元素
+/// 截图界面自动吸附的一条已校验缓存：屏幕坐标下的框，以及它是不是紧凑控件/图片叶子、窄面板或并列列表行
 public struct SnapCacheEntry: Equatable, Sendable {
     public let rect: CGRect
     public let isLeaf: Bool
     public let isPanel: Bool
+    public let isRow: Bool
 
-    public init(rect: CGRect, isLeaf: Bool, isPanel: Bool = false) {
+    public init(rect: CGRect, isLeaf: Bool, isPanel: Bool = false, isRow: Bool = false) {
         self.rect = rect
         self.isLeaf = isLeaf
         self.isPanel = isPanel
+        self.isRow = isRow
     }
 }
 
@@ -200,6 +202,63 @@ public enum AutoSnapPolicy {
         }
         if result.count > capacity { result.removeFirst(result.count - capacity) }
         return result
+    }
+
+    /// 识别同一父容器下并列排布的真实列表项 / 卡片项 / 消息行（如聊天列表行、侧栏标签、网格卡片），
+    /// 即使它们在纯色背景上没有可见边框也能准确命中，同时拒绝孤立隐形包装层、行内文本碎片与非对称左右分栏。
+    /// 返回与 `rects` 等长的布尔掩码，避免额外 `Set<Int>` 泛型特化。
+    public static func siblingItemMask(for rects: [CGRect], windowSize: CGSize) -> [Bool] {
+        let count = rects.count
+        var mask = Array(repeating: false, count: count)
+        guard count >= 2 else { return mask }
+        let winArea = max(1, windowSize.width * windowSize.height)
+        var eligible: [Int] = []
+        eligible.reserveCapacity(count)
+        for i in 0..<count {
+            let r = rects[i]
+            guard r.width >= 48, r.height >= 32, r.width.isFinite, r.height.isFinite else { continue }
+            let area = r.width * r.height
+            guard area < winArea * 0.45 else { continue }
+            if windowSize.width >= 180 && r.width >= windowSize.width * 0.90 && r.height <= 72 { continue }
+            eligible.append(i)
+        }
+        guard eligible.count >= 2 else { return mask }
+
+        for aPos in 0..<eligible.count {
+            let i = eligible[aPos]
+            let ri = rects[i]
+            let areaI = ri.width * ri.height
+            var verticalPeers = 0
+            var sameHeightVerticalPeers = 0
+            var horizontalPeers = 0
+            for bPos in 0..<eligible.count where bPos != aPos {
+                let rj = rects[eligible[bPos]]
+                let inter = ri.intersection(rj)
+                if !inter.isNull && inter.width > 0 && inter.height > 0 {
+                    let overlap = (inter.width * inter.height) / max(1, min(areaI, rj.width * rj.height))
+                    if overlap > 0.15 { continue }
+                }
+                let gapY = max(0, max(ri.minY - rj.maxY, rj.minY - ri.maxY))
+                let gapX = max(0, max(ri.minX - rj.maxX, rj.minX - ri.maxX))
+                let sameCol = ri.width >= 120 && abs(ri.minX - rj.minX) <= 12 && abs(ri.maxX - rj.maxX) <= 12
+                if sameCol && ri.height <= 220 && rj.height <= 220 && gapY <= 28 {
+                    verticalPeers += 1
+                    let hRatio = min(ri.height, rj.height) / max(1, max(ri.height, rj.height))
+                    if hRatio >= 0.72 { sameHeightVerticalPeers += 1 }
+                    continue
+                }
+                let sameRow = ri.height >= 44 && rj.height >= 44
+                    && abs(ri.minY - rj.minY) <= 10 && abs(ri.maxY - rj.maxY) <= 10
+                if sameRow && ri.width <= 360 && rj.width <= 360 && ri.height <= 160 && rj.height <= 160 && gapX <= 28 {
+                    let wRatio = min(ri.width, rj.width) / max(1, max(ri.width, rj.width))
+                    if wRatio >= 0.70 { horizontalPeers += 1 }
+                }
+            }
+            if verticalPeers >= 2 || sameHeightVerticalPeers >= 1 || horizontalPeers >= 1 {
+                mask[i] = true
+            }
+        }
+        return mask
     }
 
     /// `inner` 落在 `outer` 里（容差 1pt）且明显更小

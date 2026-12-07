@@ -4,7 +4,7 @@ import MSnipCore
 
 /// 识字与翻译双栏面板默认行为控件盒（跨「通用」与「翻译」双标签页实时同步）
 @MainActor
-struct GeneralModeControls {
+final class GeneralModeControls {
     var ocrModeSegment: GeekSegmentControl?
     var translateModeSegment: GeekSegmentControl?
     var transTabDualSwitch: GeekToggleSwitch?
@@ -328,7 +328,7 @@ extension TranslationSettingsWindow {
 
 /// 通用页新增导出美化与反馈控件盒
 @MainActor
-struct GeneralExtraControls {
+final class GeneralExtraControls {
     var quickAccessModeSeg: GeekSegmentControl?
     var soundSwitch: GeekToggleSwitch?
     var filenameField: NSTextField?

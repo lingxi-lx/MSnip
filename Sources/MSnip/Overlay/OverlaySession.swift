@@ -288,6 +288,7 @@ final class OverlaySession {
 
         for v in views {
             v.stopOverlayVSync()
+            v.regionDetector.cancelBackgroundWork()
             v.barcodeScanTask?.cancel(); v.barcodeScanTask = nil
             v.deactivateInPlaceTranslate()
             v.magnifierLegendCache = nil; v.clearSessionCallbacks()
@@ -347,7 +348,7 @@ enum DragOperation {
 }
 
 /// 自动矩阵识别预览与平滑过渡内聚状态模型（解耦 OverlayView 零散可变属性）
-struct OverlayAutoSnapState {
+final class OverlayAutoSnapState {
     var stack: [CGRect] = []
     var index: Int = 0
     var scrollAccumulator: CGFloat = 0
@@ -367,10 +368,10 @@ struct OverlayAutoSnapState {
     var smoothedSpeed: CGFloat = 0
     var settleTimer: Timer?
     var isGliding: Bool = false
-    /// 画面上的高亮框正从 `glideFrom` 过渡到真实目标（见 `SnapGlide`）；时间用 `CACurrentMediaTime`
-    var glideFrom: CGRect = .zero
-    var glideStart: CFTimeInterval = 0
-    var glideDuration: TimeInterval = 0
+    /// 二阶临界阻尼弹簧状态（中途换目标、快扫、跨窗口均保持速度 C¹ 连续，120Hz 零过冲流畅贴合）
+    var spring = SnapSpring()
+    var lastSpringTick: CFTimeInterval = 0
+    var springOmega: CGFloat = 52.0
     var vsyncLink: CADisplayLink?
     var lastPolledScreenPoint: CGPoint?
 
@@ -379,14 +380,14 @@ struct OverlayAutoSnapState {
         return stack[index]
     }
 
-    mutating func discardHoverProbe() {
+    func discardHoverProbe() {
         appliedSeq = querySeq
         settleTimer?.invalidate()
         settleTimer = nil
         hoverDwell.reset()
     }
 
-    mutating func clearTargets() {
+    func clearTargets() {
         discardHoverProbe()
         stack = []
         index = 0
@@ -396,6 +397,9 @@ struct OverlayAutoSnapState {
         manualTierIndex = nil
         confirmedPoint = nil
         displayedRect = nil
+        isGliding = false
+        spring.reset(to: .zero)
+        lastSpringTick = 0
         activeWindowRect = nil
         lastMoveUptime = 0
         smoothedSpeed = 0

@@ -151,9 +151,10 @@ enum LatexRecognitionService {
         }
         let boundary = "MSnip-\(UUID().uuidString)"
         var body = Data()
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"formula.\(payload.fileExtension)\"\r\nContent-Type: \(payload.mimeType)\r\n\r\n".utf8))
+        let head = "--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"formula.\(payload.fileExtension)\"\r\nContent-Type: \(payload.mimeType)\r\n\r\n"
+        if let d = head.data(using: .utf8) { body.append(d) }
         body.append(payload.data)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        if let d = "\r\n--\(boundary)--\r\n".data(using: .utf8) { body.append(d) }
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "POST"
         req.setValue(token, forHTTPHeaderField: "token")

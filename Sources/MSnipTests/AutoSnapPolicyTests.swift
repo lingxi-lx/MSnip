@@ -120,4 +120,40 @@ func testAutoSnapPolicy() {
     check(shown(AutoSnapHierarchy([settingsWin]), at: CGPoint(x: 400, y: 450)) == settingsWin, "离开分组后按新结果显示")
     trail.reset()
     check(shown(AutoSnapHierarchy([group, settingsWin]), at: CGPoint(x: 640, y: 410)) == group, "重置（跨窗口）后直接采用新结果")
+
+    // 同父并列兄弟项识别：飞书会话列表行（无边框竖排）和横向卡片应命中，单个包装 div 与超大半屏不命中
+    let feishuWin = CGSize(width: 1316, height: 679)
+    let chatRows = [
+        CGRect(x: 180, y: 120, width: 448, height: 62),
+        CGRect(x: 180, y: 182, width: 448, height: 62),
+        CGRect(x: 180, y: 244, width: 448, height: 62),
+    ]
+    check(AutoSnapPolicy.siblingItemMask(for: chatRows, windowSize: feishuWin) == [true, true, true],
+          "竖排同宽无边框会话列表行应被识别为真实兄弟项")
+    check(AutoSnapPolicy.siblingItemMask(for: [CGRect(x: 180, y: 120, width: 448, height: 62)], windowSize: feishuWin) == [false],
+          "单个孤立包装容器不能当作兄弟列表项")
+    let twoHalves = [
+        CGRect(x: 0, y: 0, width: 650, height: 679),
+        CGRect(x: 660, y: 0, width: 656, height: 679),
+    ]
+    check(AutoSnapPolicy.siblingItemMask(for: twoHalves, windowSize: feishuWin) == [false, false],
+          "占满窗口两半的大型布局区不能误判为兄弟列表项")
+    let cardRow = [
+        CGRect(x: 20, y: 100, width: 140, height: 90),
+        CGRect(x: 172, y: 100, width: 140, height: 90),
+    ]
+    check(AutoSnapPolicy.siblingItemMask(for: cardRow, windowSize: feishuWin) == [true, true],
+          "横排并列卡片应被识别为真实兄弟项")
+    let asymRowSplit = [
+        CGRect(x: 634, y: 361, width: 62, height: 57),
+        CGRect(x: 696, y: 361, width: 614, height: 57),
+    ]
+    check(AutoSnapPolicy.siblingItemMask(for: asymRowSplit, windowSize: feishuWin) == [false, false],
+          "头像槽与消息体这种宽度悬殊的非对称分栏不能误判为横排卡片")
+    let tinyTextPieces = [
+        CGRect(x: 244, y: 184, width: 40, height: 22),
+        CGRect(x: 580, y: 184, width: 42, height: 22),
+    ]
+    check(AutoSnapPolicy.siblingItemMask(for: tinyTextPieces, windowSize: feishuWin) == [false, false],
+          "行内小文本碎片不能误判为横排兄弟卡片")
 }

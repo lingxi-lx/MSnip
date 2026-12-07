@@ -10,7 +10,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
 
     private enum Mode { case addService, pickLLMPreset(currentEndpoint: String) }
 
-    private struct PickOption {
+    private final class PickOption {
         let title: String
         let subtitle: String
         let symbol: String
@@ -20,6 +20,13 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
         let category: Int // 1 = LLM, 2 = Cloud/Native
         let isCurrent: Bool
         let onChoose: () -> Void
+
+        init(title: String, subtitle: String, symbol: String, badge: String, badgeColor: NSColor,
+             searchBlob: String, category: Int, isCurrent: Bool, onChoose: @escaping () -> Void) {
+            self.title = title; self.subtitle = subtitle; self.symbol = symbol; self.badge = badge
+            self.badgeColor = badgeColor; self.searchBlob = searchBlob; self.category = category
+            self.isCurrent = isCurrent; self.onChoose = onChoose
+        }
     }
 
     private enum Row {

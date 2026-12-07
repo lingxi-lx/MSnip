@@ -458,7 +458,7 @@ private extension Array {
 /// - 高斯毛玻璃：基于 `Accelerate / vImage` SIMD 可分离双程帐篷卷积（等价 4 阶盒滤波真高斯逼近）+ 金字塔降采样，
 ///   彻底消除每帧 `CoreImage` GPU 纹理上传与显存回读同步开销，拖拽帧耗时进入亚毫秒级。
 extension AnnotationEffectsRenderer {
-    private struct BlurCacheKey: Hashable {
+    private struct BlurCacheKey: Equatable {
         let samplerID: ObjectIdentifier
         let x: Int
         let y: Int
@@ -474,13 +474,15 @@ extension AnnotationEffectsRenderer {
         sampler.samplingColorSpace
     }
     private static let cacheLock = NSLock()
-    private static var blurCache: [BlurCacheKey: CGImage] = [:]
+    private static var blurCacheKeys: [BlurCacheKey] = []
+    private static var blurCacheImages: [CGImage] = []
     private static var draftBlurEntry: (key: BlurCacheKey, image: CGImage)?
 
     /// 会话结束时清空全部毛玻璃切片缓存，确保菜单栏常驻期零残留内存
     static func purgeCaches() {
         cacheLock.lock()
-        blurCache.removeAll(keepingCapacity: false)
+        blurCacheKeys.removeAll(keepingCapacity: false)
+        blurCacheImages.removeAll(keepingCapacity: false)
         draftBlurEntry = nil
         cacheLock.unlock()
     }
@@ -568,7 +570,8 @@ extension AnnotationEffectsRenderer {
 
         let blurredCG: CGImage? = {
             cacheLock.lock()
-            if let hit = blurCache[key] {
+            if let idx = blurCacheKeys.firstIndex(of: key) {
+                let hit = blurCacheImages[idx]
                 cacheLock.unlock()
                 return hit
             }
@@ -591,8 +594,16 @@ extension AnnotationEffectsRenderer {
             if isDraft {
                 draftBlurEntry = (key, rendered)
             } else {
-                if blurCache.count >= 32 { blurCache.removeAll(keepingCapacity: true) }
-                blurCache[key] = rendered
+                if blurCacheKeys.count >= 32 {
+                    blurCacheKeys.removeAll(keepingCapacity: true)
+                    blurCacheImages.removeAll(keepingCapacity: true)
+                }
+                if let idx = blurCacheKeys.firstIndex(of: key) {
+                    blurCacheImages[idx] = rendered
+                } else {
+                    blurCacheKeys.append(key)
+                    blurCacheImages.append(rendered)
+                }
             }
             cacheLock.unlock()
             return rendered

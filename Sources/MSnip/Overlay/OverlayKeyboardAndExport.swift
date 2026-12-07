@@ -69,7 +69,7 @@ extension OverlayView {
         if event.keyCode == 49 { if dragOp != nil || selection != nil { spacePressed = true }; return }
         if event.keyCode == 53 {
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == OverlayMenuFocusGuard.syntheticEscMagic { return }
-            handleEscapeStepBack(); return
+            handleStepBack(); return
         }
         if event.keyCode == 48 { cycleColorFormat(); return }
         if event.keyCode == 36 || event.keyCode == 76 {
@@ -258,19 +258,49 @@ extension OverlayView {
         needsDisplay = true
     }
 
-    private func handleEscapeStepBack() {
-        if isSaveMenuVisible { isSaveMenuVisible = false; updateToolbarLayout() }
-        else if caliperActive { caliperActive = false }
-        else if eyedropperActive { eyedropperActive = false }
-        else if activeSideSlider != nil { activeSideSlider = nil; updateToolbarLayout() }
-        else if toolbar.inPlaceTranslateActive { deactivateInPlaceTranslate() }
-        else if selectedObjectIndex != nil { selectedObjectIndex = nil }
-        else if activeTool != nil { activeTool = nil; updateToolbarLayout() }
-        else if selection != nil && (doc.isEmpty || isRecordingMode) {
-            selection = nil; cornerRadiusRatio = 0; glowStrength = 0; didAdjustGlow = false
-            refreshAutoSnapAtCurrentMouse()
-        } else {
-            onCancel?()
+    /// Esc 与鼠标右键共用的统一逐层回退逻辑：
+    /// 临时输入/弹出态 → 进行中的拖拽 → 选中标注 → 当前工具 → 已锁定选框 → 退出截图（直接退出统一走 `Q` / `✕`）。
+    private func handleStepBack(pointerLocation: CGPoint? = nil) {
+        shiftTapCandidate = false
+        if isEditingText { cancelTextEditing(); return }
+        if isSaveMenuVisible { isSaveMenuVisible = false; updateToolbarLayout(); return }
+        if caliperActive { caliperActive = false; return }
+        if eyedropperActive { eyedropperActive = false; return }
+        if activeSideSlider != nil { activeSideSlider = nil; updateToolbarLayout(); return }
+        if toolbar.inPlaceTranslateActive { deactivateInPlaceTranslate(); return }
+        if let activeDrag = dragOp {
+            cancelActiveDrag(activeDrag, pointerLocation: pointerLocation)
+            return
+        }
+        if selectedObjectIndex != nil { selectedObjectIndex = nil; return }
+        if activeTool != nil { activeTool = nil; updateToolbarLayout(); return }
+        if selection != nil {
+            draftAnnotation = nil
+            cornerRadiusRatio = 0; glowStrength = 0; didAdjustGlow = false
+            doc = AnnotationDocument(); selection = nil
+            if let pt = pointerLocation { lastMousePoint = pt }
+            refreshAutoSnapAtCurrentMouse(); syncMagnifierView()
+            return
+        }
+        onCancel?()
+    }
+
+    private func cancelActiveDrag(_ op: DragOperation, pointerLocation: CGPoint?) {
+        dragOp = nil
+        switch op {
+        case .pendingSnapOrCreate, .creatingSelection:
+            selection = nil
+            if let pt = pointerLocation { lastMousePoint = pt }
+            refreshAutoSnapAtCurrentMouse(); syncMagnifierView()
+        case .movingSelection(let initial, _), .resizingSelection(_, let initial, _):
+            selection = initial
+            updateToolbarLayout(); syncMagnifierView()
+        case .drawingAnnotation:
+            draftAnnotation = nil
+            needsDisplay = true
+        case .erasing, .movingAnnotation, .resizingAnnotation:
+            doc.rollbackTransaction()
+            updateToolbarLayout(); needsDisplay = true
         }
     }
 
@@ -289,23 +319,9 @@ extension OverlayView {
         if event.keyCode == 49 { spacePressed = false }
     }
 
-    /// 鼠标右键快捷取消：已有选框时一键取消当前选框回到自动吸附重新框选；无选框时直接退出截图
+    /// 鼠标右键与 Esc 保持完全一致的逐层退回 / 取消选框 / 退出逻辑
     override func rightMouseDown(with event: NSEvent) {
-        shiftTapCandidate = false
-        if isEditingText { cancelTextEditing(); return }
-        if isSaveMenuVisible { isSaveMenuVisible = false; updateToolbarLayout(); return }
-        if caliperActive { caliperActive = false; return }
-        if eyedropperActive { eyedropperActive = false; return }
-        if selection != nil || dragOp != nil {
-            dragOp = nil; draftAnnotation = nil; activeTool = nil; selectedObjectIndex = nil
-            deactivateInPlaceTranslate()
-            activeSideSlider = nil; cornerRadiusRatio = 0; glowStrength = 0; didAdjustGlow = false
-            doc = AnnotationDocument(); selection = nil
-            lastMousePoint = convert(event.locationInWindow, from: nil)
-            refreshAutoSnapAtCurrentMouse(); syncMagnifierView()
-            return
-        }
-        onCancel?()
+        handleStepBack(pointerLocation: convert(event.locationInWindow, from: nil))
     }
 }
 

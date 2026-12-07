@@ -5,11 +5,16 @@ import Foundation
 import MSnipCore
 
 /// 本机热键占用与冲突实时快照
-struct HotKeyConflictSnapshot: Sendable {
+final class HotKeyConflictSnapshot: Sendable {
     let systemEntries: [OccupiedHotKeyEntry]
     let runningAppEntries: [OccupiedHotKeyEntry]
     let exclusiveOccupied: [KeyCombo]
     let scannedAt: Date
+
+    init(systemEntries: [OccupiedHotKeyEntry], runningAppEntries: [OccupiedHotKeyEntry], exclusiveOccupied: [KeyCombo], scannedAt: Date) {
+        self.systemEntries = systemEntries; self.runningAppEntries = runningAppEntries
+        self.exclusiveOccupied = exclusiveOccupied; self.scannedAt = scannedAt
+    }
 
     static let empty = HotKeyConflictSnapshot(
         systemEntries: [],
@@ -31,18 +36,50 @@ enum HotKeyConflictScanner {
     private static let probeSignature: OSType = 0x4D53_5052 // 'MSPR'
     private static let fnModifierBit: Int = 0x20000
     private static let carbonModMask: Int = Int(cmdKey | optionKey | controlKey | shiftKey)
+    private static let dismissedDefaultsKey = "msnip.dismissedDefaultHotKeyHints"
+
+    static var dismissedDefaultKeys: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: dismissedDefaultsKey) ?? [])
+    }
+
+    static func dismissDefaultHint(owner: String, combo: KeyCombo) {
+        var keys = dismissedDefaultKeys
+        let k = HotKeyConflictCatalog.defaultEntryKey(owner: owner, combo: combo)
+        guard !keys.contains(k) else { return }
+        keys.insert(k)
+        UserDefaults.standard.set(Array(keys), forKey: dismissedDefaultsKey)
+    }
+
+    /// 实测按键穿透进 MSnip 且未触发外部应用后，自动核销当前快照中匹配该按键的「默认参考」预警
+    @discardableResult
+    static func dismissMatchingDefaultHints(for combo: KeyCombo, in snapshot: HotKeyConflictSnapshot) -> Int {
+        var keys = dismissedDefaultKeys
+        var added = 0
+        for entry in snapshot.runningAppEntries where entry.sourceKind == .runningAppDefault && entry.combo == combo {
+            let k = HotKeyConflictCatalog.defaultEntryKey(owner: entry.owner, combo: entry.combo)
+            if keys.insert(k).inserted { added += 1 }
+        }
+        if added > 0 { UserDefaults.standard.set(Array(keys), forKey: dismissedDefaultsKey) }
+        return added
+    }
+
+    static func restoreDismissedDefaultHints() {
+        UserDefaults.standard.removeObject(forKey: dismissedDefaultsKey)
+    }
 
     /// 扫描当前系统的活跃符号热键、运行中第三方应用的公开配置/默认热键，并实时探测指定组合键是否被系统/应用独占
     static func scan(probing combos: [KeyCombo] = []) -> HotKeyConflictSnapshot {
         let systemEntries = fetchActiveSystemHotKeys()
         let runningApps = NSWorkspace.shared.runningApplications
         let runningBundleIDs = Set(runningApps.compactMap(\.bundleIdentifier))
-        var appEntries = fetchRunningAppLiveConfigs(apps: runningApps)
-        let seenPairs = Set(appEntries.map { "\($0.owner)|\($0.combo.keyCode)|\($0.combo.carbonModifiers)" })
-        for fallback in HotKeyConflictCatalog.runningAppEntries(for: runningBundleIDs) {
-            let key = "\(fallback.owner)|\(fallback.combo.keyCode)|\(fallback.combo.carbonModifiers)"
-            if !seenPairs.contains(key) { appEntries.append(fallback) }
-        }
+        let live = fetchRunningAppLiveConfigs(apps: runningApps)
+        var appEntries = live.entries
+        let fallbacks = HotKeyConflictCatalog.runningAppEntries(
+            for: runningBundleIDs,
+            excludingBundleIDs: live.verifiedBundleIDs,
+            dismissedKeys: dismissedDefaultKeys
+        )
+        appEntries.append(contentsOf: fallbacks)
 
         var exclusiveList: [KeyCombo] = []
         var probed: [KeyCombo] = []
@@ -58,10 +95,11 @@ enum HotKeyConflictScanner {
         )
     }
 
-    /// 扫描当前运行中非系统应用的公开偏好域，直接解析标准 `KeyboardShortcuts_*` 与 `Raycast` 真实自定义热键
-    private static func fetchRunningAppLiveConfigs(apps: [NSRunningApplication]) -> [OccupiedHotKeyEntry] {
+    /// 扫描当前运行中非系统应用的公开偏好域，实时同步 cfprefsd 并解析 `KeyboardShortcuts` / `Magnet (Easydict)` / `MASShortcut` / `Raycast` 真实配置
+    private static func fetchRunningAppLiveConfigs(apps: [NSRunningApplication]) -> (entries: [OccupiedHotKeyEntry], verifiedBundleIDs: Set<String>) {
         let ownBid = Bundle.main.bundleIdentifier
         var seenBids: Set<String> = []
+        var verifiedBids: Set<String> = []
         var out: [OccupiedHotKeyEntry] = []
         for app in apps {
             guard app.activationPolicy == .regular || app.activationPolicy == .accessory,
@@ -69,31 +107,56 @@ enum HotKeyConflictScanner {
                   bid != ownBid, !bid.hasPrefix("com.apple."),
                   !seenBids.contains(bid) else { continue }
             seenBids.insert(bid)
+            CFPreferencesAppSynchronize(bid as CFString)
             guard let domain = UserDefaults.standard.persistentDomain(forName: bid) else { continue }
             let appName = app.localizedName ?? bid
+            let lowerBid = bid.lowercased()
+            let isEasydict = lowerBid.hasPrefix("com.izual.easydict")
+            var verifiedThisApp = HotKeyConflictProfiles.isAlwaysLiveVerifiedBundleID(bid)
+
             for (k, v) in domain {
-                if k.hasPrefix("KeyboardShortcuts_"), let s = v as? String,
-                   let combo = HotKeyConflictProfiles.parseKeyboardShortcutsJSON(s) {
-                    out.append(OccupiedHotKeyEntry(
-                        combo: combo,
-                        owner: appName,
-                        feature: HotKeyConflictProfiles.humanizeShortcutKeyName(k),
-                        category: .runningApp,
-                        sourceKind: .appConfigLive
-                    ))
-                } else if k == "raycastGlobalHotkey", let s = v as? String,
-                          let combo = HotKeyConflictProfiles.parseRaycastHotkeyString(s) {
-                    out.append(OccupiedHotKeyEntry(
-                        combo: combo,
-                        owner: appName,
-                        feature: L("主呼出热键"),
-                        category: .runningApp,
-                        sourceKind: .appConfigLive
-                    ))
+                if isEasydict {
+                    if let feature = HotKeyConflictProfiles.easydictGlobalShortcutFeature(for: k),
+                       let data = v as? Data,
+                       let combo = HotKeyConflictProfiles.parseMagnetKeyComboData(data) {
+                        out.append(OccupiedHotKeyEntry(combo: combo, owner: appName, feature: feature, category: .runningApp, sourceKind: .appConfigLive))
+                    }
+                    continue
+                }
+                if k.hasPrefix("KeyboardShortcuts_") {
+                    verifiedThisApp = true
+                    if let s = v as? String, let combo = HotKeyConflictProfiles.parseKeyboardShortcutsJSON(s) {
+                        out.append(OccupiedHotKeyEntry(
+                            combo: combo, owner: appName,
+                            feature: HotKeyConflictProfiles.humanizeShortcutKeyName(k),
+                            category: .runningApp, sourceKind: .appConfigLive
+                        ))
+                    }
+                } else if k == "raycastGlobalHotkey" {
+                    verifiedThisApp = true
+                    if let s = v as? String, let combo = HotKeyConflictProfiles.parseRaycastHotkeyString(s) {
+                        out.append(OccupiedHotKeyEntry(
+                            combo: combo, owner: appName, feature: L("主呼出热键"),
+                            category: .runningApp, sourceKind: .appConfigLive
+                        ))
+                    }
+                } else if let data = v as? Data {
+                    let lk = k.lowercased()
+                    guard lk.contains("shortcut") || lk.contains("hotkey") else { continue }
+                    if let combo = HotKeyConflictProfiles.parseMASShortcutArchiveData(data)
+                        ?? (k.hasSuffix("_keyHolder") ? HotKeyConflictProfiles.parseMagnetKeyComboData(data) : nil) {
+                        verifiedThisApp = true
+                        out.append(OccupiedHotKeyEntry(
+                            combo: combo, owner: appName,
+                            feature: HotKeyConflictProfiles.humanizeShortcutKeyName(k),
+                            category: .runningApp, sourceKind: .appConfigLive
+                        ))
+                    }
                 }
             }
+            if verifiedThisApp { verifiedBids.insert(bid) }
         }
-        return out
+        return (out, verifiedBids)
     }
 
     /// 评估某组按键在当前配置与实时快照下的全部冲突（录制按键时可开启 `probeLiveExclusive` 做实时独占探测）
@@ -102,11 +165,15 @@ enum HotKeyConflictScanner {
         for slot: GlobalHotKeyAction?,
         config: AppConfig,
         snapshot: HotKeyConflictSnapshot,
-        probeLiveExclusive: Bool = false
+        probeLiveExclusive: Bool = false,
+        ignoreDefaultGuesses: Bool = false,
+        excludeOwnBindings: Bool = false
     ) -> [HotKeyConflict] {
         var own: [GlobalHotKeyAction: KeyCombo] = [:]
-        for act in GlobalHotKeyAction.allCases {
-            if let c = config.activeCombo(for: act) { own[act] = c }
+        if !excludeOwnBindings {
+            for act in GlobalHotKeyAction.allCases {
+                if let c = config.activeCombo(for: act) { own[act] = c }
+            }
         }
         let isExcl = snapshot.exclusiveOccupied.contains(combo) || (probeLiveExclusive && probeExclusive(combo: combo))
         return HotKeyConflictCatalog.evaluate(
@@ -115,7 +182,8 @@ enum HotKeyConflictScanner {
             ownBindings: own,
             systemEntries: snapshot.systemEntries,
             runningAppEntries: snapshot.runningAppEntries,
-            carbonExclusiveOccupied: isExcl
+            carbonExclusiveOccupied: isExcl,
+            ignoreDefaultGuesses: ignoreDefaultGuesses
         )
     }
 

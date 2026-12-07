@@ -328,6 +328,61 @@ func testV031Features() {
     let customBgOpts = CollageOptions(padPx: 20, background: .lightGray, customBackgroundColor: RGBAColor(0x1E, 0x29, 0x3B))
     check(customBgOpts.effectiveIsDarkBackground && ImageCollageStitcher.stitch(images: [c1, c2], options: customBgOpts) != nil,
           "自定义深色背景应自动判定为暗色并成功合成拼图")
+
+    // 18) PinDoubleClickCloseGuard：贴图空白处防误触双击关闭状态机
+    do {
+        var g = PinDoubleClickCloseGuard()
+        let p = CGPoint(x: 120, y: 80)
+
+        // 18.1 空白处正常双击（允许 ≤2pt 手抖）应在松手时关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteDragged(to: CGPoint(x: p.x + 1.5, y: p.y + 1.0))
+        check(!g.shouldCloseOnMouseUp(at: CGPoint(x: p.x + 1.5, y: p.y + 1.0)), "单击松手不应关闭贴图")
+        g.noteMouseDown(at: CGPoint(x: p.x + 3, y: p.y + 2), clickCount: 2, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        check(g.shouldCloseOnMouseUp(at: CGPoint(x: p.x + 4, y: p.y + 2)), "空白处常规双击松手应触发关闭")
+
+        // 18.2 靠近文字（6pt 缓冲带内）绝不触发关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: true, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteMouseDown(at: p, clickCount: 2, nearText: true, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        check(!g.shouldCloseOnMouseUp(at: p), "命中文字或其 6pt 缓冲带的双击绝不应关闭贴图")
+
+        // 18.3 实况文本分析未收尾时绝不抢跑关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: false, analysisSettled: false, forceBypassText: false)
+        g.noteMouseDown(at: p, clickCount: 2, nearText: false, hadActiveSelection: false, analysisSettled: false, forceBypassText: false)
+        check(!g.shouldCloseOnMouseUp(at: p), "实况文本懒加载未完成前的常规双击不应抢跑关闭贴图")
+
+        // 18.4 首击正在取消已有文字选区时，后续双击绝不触发关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: true, analysisSettled: true, forceBypassText: false)
+        g.noteMouseDown(at: p, clickCount: 2, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        check(!g.shouldCloseOnMouseUp(at: p), "取消文字选区的点击序列不应误触双击关闭")
+
+        // 18.5 首击发生拖拽（≥4pt）后，后续第二次点击不应触发关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteDragged(to: CGPoint(x: p.x + 6, y: p.y))
+        g.noteMouseDown(at: CGPoint(x: p.x + 6, y: p.y), clickCount: 2, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        check(!g.shouldCloseOnMouseUp(at: CGPoint(x: p.x + 6, y: p.y)), "首击拖窗后再点不应触发双击关闭")
+
+        // 18.6 次击松手前发生拖拽（≥4pt）不应触发关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteMouseDown(at: p, clickCount: 2, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteDragged(to: CGPoint(x: p.x + 5, y: p.y))
+        check(!g.shouldCloseOnMouseUp(at: CGPoint(x: p.x + 5, y: p.y)), "次击拖拽时松手不应触发双击关闭")
+
+        // 18.7 两次点击落点相距 >8pt 不应触发关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteMouseDown(at: CGPoint(x: p.x + 12, y: p.y), clickCount: 2, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        check(!g.shouldCloseOnMouseUp(at: CGPoint(x: p.x + 12, y: p.y)), "两次点击相距超过 8pt 不应视为双击关闭")
+
+        // 18.8 三击不应触发关闭
+        g.noteMouseDown(at: p, clickCount: 1, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        g.noteMouseDown(at: p, clickCount: 3, nearText: false, hadActiveSelection: false, analysisSettled: true, forceBypassText: false)
+        check(!g.shouldCloseOnMouseUp(at: p), "三击序列不应触发双击关闭")
+
+        // 18.9 ⌥ + 双击（forceBypassText）可绕过文字区、未收尾与选区，直接关闭满屏文字贴图
+        g.noteMouseDown(at: p, clickCount: 1, nearText: true, hadActiveSelection: true, analysisSettled: false, forceBypassText: true)
+        g.noteMouseDown(at: p, clickCount: 2, nearText: true, hadActiveSelection: false, analysisSettled: false, forceBypassText: true)
+        check(g.shouldCloseOnMouseUp(at: p), "按住 Option 双击应绕过文字保护直接关闭贴图")
+    }
 }
 
 private func makeSolidTestImage(w: Int, h: Int, r: CGFloat, g: CGFloat, b: CGFloat) -> CGImage {

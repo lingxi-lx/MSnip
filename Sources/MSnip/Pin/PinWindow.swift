@@ -44,6 +44,8 @@ final class PinWindow: NSPanel {
     private var isDraggingWindow = false
     private var dragMouseStart: NSPoint = .zero
     private var dragOriginStart: NSPoint = .zero
+    private var doubleClickGuard = PinDoubleClickCloseGuard()
+    private var middleDownPoint: NSPoint?
     var resizeState = PinResizeDragState()
     let pinContentView: PinContentView
     let glowContainer: PinGlowContainerView
@@ -165,10 +167,15 @@ final class PinWindow: NSPanel {
         if settled != frame { setFrame(settled, display: true) }
     }
 
+    func resetPointerClickState() {
+        doubleClickGuard.reset()
+        middleDownPoint = nil
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func becomeKey() { super.becomeKey(); pinContentView.isSelectedKey = true; syncGlowState(); ensureLiveTextAnalyzedIfNeeded() }
-    override func resignKey() { super.resignKey(); pinContentView.isSelectedKey = false; syncGlowState() }
+    override func resignKey() { super.resignKey(); resetPointerClickState(); pinContentView.isSelectedKey = false; syncGlowState() }
 
     func syncGlowState() {
         glowContainer.glowStrength = glowStrength
@@ -203,13 +210,26 @@ final class PinWindow: NSPanel {
             if !isKeyWindow { makeKeyAndOrderFront(nil) }
             ensureLiveTextAnalyzedIfNeeded()
             if event.modifierFlags.contains(.command) {
+                doubleClickGuard.reset()
                 pinContentView.startPNGFileDrag(with: event, cgImage: currentCGImage, scaleFactor: imageScale); return
             }
             if let edge = hitEdge {
+                doubleClickGuard.reset()
                 isDraggingWindow = false; beginResizeDrag(edge: edge); return
             }
-            let forceDrag = event.modifierFlags.contains(.option)
-            if !forceDrag && pinContentView.liveTextView.hasInteractiveItem(atWindowPoint: event.locationInWindow) {
+            let forceBypass = event.modifierFlags.contains(.option)
+            let hadSelection = pinContentView.liveTextView.hasSelection
+            let hitExactText = !forceBypass && pinContentView.liveTextView.hasInteractiveItem(atWindowPoint: event.locationInWindow)
+            let nearText = hitExactText || (!forceBypass && pinContentView.liveTextView.hasInteractiveItemNear(atWindowPoint: event.locationInWindow, radius: 6))
+            doubleClickGuard.noteMouseDown(
+                at: NSEvent.mouseLocation,
+                clickCount: event.clickCount,
+                nearText: nearText,
+                hadActiveSelection: hadSelection,
+                analysisSettled: pinContentView.liveTextView.isAnalysisSettled,
+                forceBypassText: forceBypass
+            )
+            if hitExactText {
                 isDraggingWindow = false; super.sendEvent(event); return
             }
             pinContentView.liveTextView.clearSelection()
@@ -218,6 +238,7 @@ final class PinWindow: NSPanel {
             dragOriginStart = imageScreenFrame.origin
 
         case .leftMouseDragged:
+            doubleClickGuard.noteDragged(to: NSEvent.mouseLocation)
             if resizeState.activeEdge != nil { updateResizeDrag(); return }
             if isDraggingWindow {
                 let now = NSEvent.mouseLocation
@@ -228,8 +249,33 @@ final class PinWindow: NSPanel {
             super.sendEvent(event)
 
         case .leftMouseUp:
-            if resizeState.activeEdge != nil { endResizeDrag(); return }
-            if isDraggingWindow { isDraggingWindow = false; settleAfterUserMove(); reconcileHoverFromCurrentMouse(); return }
+            if resizeState.activeEdge != nil { doubleClickGuard.reset(); endResizeDrag(); return }
+            if isDraggingWindow {
+                isDraggingWindow = false
+                if doubleClickGuard.shouldCloseOnMouseUp(at: NSEvent.mouseLocation) {
+                    closePin(); return
+                }
+                settleAfterUserMove(); reconcileHoverFromCurrentMouse(); return
+            }
+            super.sendEvent(event)
+
+        case .otherMouseDown:
+            if event.buttonNumber == 2 {
+                let cp = pinContentView.convert(event.locationInWindow, from: nil)
+                middleDownPoint = pinContentView.bounds.contains(cp) ? NSEvent.mouseLocation : nil
+                return
+            }
+            super.sendEvent(event)
+
+        case .otherMouseUp:
+            if event.buttonNumber == 2 {
+                if let start = middleDownPoint {
+                    middleDownPoint = nil
+                    let now = NSEvent.mouseLocation
+                    if hypot(now.x - start.x, now.y - start.y) < 6.0 { closePin(); return }
+                }
+                return
+            }
             super.sendEvent(event)
 
         case .keyDown:
@@ -345,7 +391,7 @@ extension PinWindow {
 
     func setClickThrough(_ enabled: Bool) {
         guard isClickThrough != enabled else { return }
-        if enabled { endAnnotationEditing(commit: false) }
+        if enabled { resetPointerClickState(); endAnnotationEditing(commit: false) }
         isClickThrough = enabled
         ignoresMouseEvents = enabled
         pinContentView.isGhostMode = enabled
@@ -407,6 +453,7 @@ extension PinWindow {
 
     @objc func beginAnnotationEditing() {
         guard editorCanvas == nil, !isClickThrough else { return }
+        resetPointerClickState()
         cancelPendingLiveTextDwell()
         hasRequestedLiveText = false
         pinContentView.liveTextView.clearSelection()
@@ -634,7 +681,7 @@ extension PinWindow {
         menu.addItem(withTitle: L("重置 100% 大小与不透明"), action: #selector(resetZoom), keyEquivalent: "0")
         menu.addItem(withTitle: L("切换半透明对照 (55%)"), action: #selector(toggleHalfOpacity), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: L("关闭此贴图 (Esc)"), action: #selector(closePin), keyEquivalent: "")
+        menu.addItem(withTitle: L("关闭此贴图 (Esc / 空白处双击)"), action: #selector(closePin), keyEquivalent: "")
         menu.addItem(withTitle: L("关闭全部贴图"), action: #selector(closeAllPins), keyEquivalent: "")
         for item in menu.items { item.target = self }
         return menu

@@ -266,6 +266,7 @@ extension PinWindow {
     }
 
     func hideForToggle() {
+        resetPointerClickState()
         hideHoverWorkItem?.cancel()
         hideHoverWorkItem = nil
         isMouseInPin = false
@@ -467,7 +468,7 @@ final class PinHoverBarView: NSView {
         ActionSlot(rect: CGRect(x: 132, y: 2, width: 24, height: 22), symbol: "square.and.arrow.down",
                    tip: L("保存到默认目录 (⌘S · 按住 ⇧ 点击另存为)"), tint: MSnipUITheme.inkPrimary, action: .save),
         ActionSlot(rect: CGRect(x: 156, y: 2, width: 24, height: 22), symbol: "xmark",
-                   tip: L("关闭贴图 (Esc)"), tint: MSnipUITheme.danger, action: .close)
+                   tip: L("关闭贴图 (Esc · 空白处双击 · 中键)"), tint: MSnipUITheme.danger, action: .close)
     ]
 
     private var hoveredIdx: Int? { didSet { if oldValue != hoveredIdx { needsDisplay = true } } }

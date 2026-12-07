@@ -355,3 +355,69 @@ public enum ImageOrientationLoader {
         return NSImage(cgImage: displayCG, size: NSSize(width: CGFloat(displayCG.width) * 0.5, height: CGFloat(displayCG.height) * 0.5))
     }
 }
+
+/// 贴图防误触双击关闭状态机：
+/// 1. 常规双击要求实况文本分析已完成且落点不在文字及 6pt 缓冲带内，避免与双击选词或刚贴出时的懒加载冲突；
+/// 2. 正在取消已有文字选区的点击序列绝不触发关闭；
+/// 3. 两次点击间位移 ≤ 8pt 且单次无拖拽（位移 < 4pt），仅在松手时确认，杜绝与划词复制或拖窗误触；
+/// 4. 按住 Option（`forceBypassText == true`）可忽略文字区直接关闭，方便满屏纯文字贴图。
+public struct PinDoubleClickCloseGuard: Sendable {
+    private var firstPoint: CGPoint?
+    private var armedSecondPoint: CGPoint?
+    private var suppressSequence = false
+
+    public init() {}
+
+    public mutating func reset() {
+        firstPoint = nil
+        armedSecondPoint = nil
+        suppressSequence = false
+    }
+
+    public mutating func noteMouseDown(
+        at point: CGPoint,
+        clickCount: Int,
+        nearText: Bool,
+        hadActiveSelection: Bool,
+        analysisSettled: Bool,
+        forceBypassText: Bool
+    ) {
+        if clickCount <= 1 {
+            armedSecondPoint = nil
+            let blocked = !forceBypassText && (hadActiveSelection || !analysisSettled || nearText)
+            if blocked {
+                firstPoint = nil
+                suppressSequence = true
+            } else {
+                firstPoint = point
+                suppressSequence = false
+            }
+            return
+        }
+        guard clickCount == 2, !suppressSequence, let first = firstPoint else {
+            armedSecondPoint = nil
+            return
+        }
+        let blocked = !forceBypassText && (hadActiveSelection || !analysisSettled || nearText)
+        let closeEnough = hypot(point.x - first.x, point.y - first.y) <= 8.0
+        armedSecondPoint = (!blocked && closeEnough) ? point : nil
+    }
+
+    public mutating func noteDragged(to point: CGPoint) {
+        if let first = firstPoint, hypot(point.x - first.x, point.y - first.y) >= 4.0 {
+            firstPoint = nil
+            suppressSequence = true
+        }
+        if let second = armedSecondPoint, hypot(point.x - second.x, point.y - second.y) >= 4.0 {
+            armedSecondPoint = nil
+        }
+    }
+
+    /// 在 `leftMouseUp` 调用：确认本次点击无拖拽且通过全部防误触校验时返回 `true`
+    public mutating func shouldCloseOnMouseUp(at point: CGPoint) -> Bool {
+        guard let second = armedSecondPoint else { return false }
+        let ok = hypot(point.x - second.x, point.y - second.y) < 4.0
+        reset()
+        return ok
+    }
+}

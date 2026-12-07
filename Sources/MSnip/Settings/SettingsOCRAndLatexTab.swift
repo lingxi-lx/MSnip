@@ -4,7 +4,7 @@ import MSnipCore
 
 /// 统一「识字与翻译」设置页控件盒：一站式管理文字识别 (OCR)、LaTeX 公式识别与截图翻译偏好
 @MainActor
-struct OCRLatexSettingsControls {
+final class OCRLatexSettingsControls {
     var scrollView: NSScrollView?
     var contentView: GeekFlippedView?
 

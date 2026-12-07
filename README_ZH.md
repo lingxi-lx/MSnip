@@ -395,7 +395,7 @@ open "msnip://capture"     # 也支持 translate、ocr、silent-ocr、shelf、lo
 swift build                          # 编译检查
 swift run MSnipTests                 # 运行全部单元测试
 bash scripts/bundle.sh               # 打包本机架构版本（约 3 MB）
-bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版本（≤ 4.5 MB）
+bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版本（≤ 5.0 MB）
 ```
 
 ```text
@@ -411,7 +411,7 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 | 项目 | 数值 | 说明 |
 | :--- | :--- | :--- |
 | Apple 芯片版（arm64） | 约 3.2 MB（Zip 1.7 MB） | 打包脚本硬上限 3.5 MB |
-| Intel 版（x86_64） | 约 4.3 MB（Zip 2.0 MB） | 打包脚本硬上限 4.5 MB |
+| Intel 版（x86_64） | 约 4.5 MB（Zip 2.2 MB） | 打包脚本硬上限 5.0 MB |
 | 应用图标 | 40 KB | 纯代码生成的现代 PNG 图标集 |
 | 第三方依赖 / 待机 CPU | 0 / 0% | 纯事件驱动零轮询；截图与录屏结束立即释放位图与临时文件 |
 | 覆盖层交互刷新率 | 跟随显示器 | ProMotion 屏幕最高 120Hz |

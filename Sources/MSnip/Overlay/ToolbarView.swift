@@ -462,7 +462,7 @@ extension ToolbarView {
         ))
         x = appendDivider(at: x, into: &list)
         list.append(iconAction(x: &x, y: y, h: h, symbol: "camera.viewfinder", tip: L("切回截图工具栏 (%@)", keyUpper(.record)), enabled: true, tint: Self.inkDark, action: .exitRecordingMode))
-        list.append(iconAction(x: &x, y: y, h: h, symbol: "xmark", tip: L("退出录屏 (%@ / Esc)", keyUpper(.cancel)), enabled: true, tint: MSnipUITheme.inkSecondary, action: .cancel))
+        list.append(iconAction(x: &x, y: y, h: h, symbol: "xmark", tip: L("直接退出录屏 (%@)", keyUpper(.cancel)), enabled: true, tint: MSnipUITheme.inkSecondary, action: .cancel))
         let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
         let label = L("开始录制")
         let tw = GeekTheme.measureTextWidth(label, font: font)

@@ -34,22 +34,23 @@ public struct AppVersion: Comparable, Sendable, CustomStringConvertible {
 }
 
 /// 对应当前芯片架构的正式安装包资产（带 GitHub 官方 SHA-256 校验摘要）
-public struct ReleaseAsset: Equatable, Sendable {
+public final class ReleaseAsset: Equatable, Sendable {
     public let name: String
     public let downloadURL: URL
     public let sha256: String
     public let size: Int64
 
     public init(name: String, downloadURL: URL, sha256: String, size: Int64) {
-        self.name = name
-        self.downloadURL = downloadURL
-        self.sha256 = sha256
-        self.size = size
+        self.name = name; self.downloadURL = downloadURL; self.sha256 = sha256; self.size = size
+    }
+
+    public static func == (lhs: ReleaseAsset, rhs: ReleaseAsset) -> Bool {
+        lhs.name == rhs.name && lhs.downloadURL == rhs.downloadURL && lhs.sha256 == rhs.sha256 && lhs.size == rhs.size
     }
 }
 
 /// GitHub 上的一个正式发布版本
-public struct ReleaseInfo: Equatable, Sendable {
+public final class ReleaseInfo: Equatable, Sendable {
     public let version: AppVersion
     public let pageURL: URL
     public let asset: ReleaseAsset?
@@ -57,10 +58,11 @@ public struct ReleaseInfo: Equatable, Sendable {
     public let releaseNotes: String?
 
     public init(version: AppVersion, pageURL: URL, asset: ReleaseAsset? = nil, releaseNotes: String? = nil) {
-        self.version = version
-        self.pageURL = pageURL
-        self.asset = asset
-        self.releaseNotes = releaseNotes
+        self.version = version; self.pageURL = pageURL; self.asset = asset; self.releaseNotes = releaseNotes
+    }
+
+    public static func == (lhs: ReleaseInfo, rhs: ReleaseInfo) -> Bool {
+        lhs.version == rhs.version && lhs.pageURL == rhs.pageURL && lhs.asset == rhs.asset && lhs.releaseNotes == rhs.releaseNotes
     }
 }
 

@@ -153,7 +153,7 @@ public final class DiagnosticLogFile: @unchecked Sendable {
     }
 
     private func write(_ line: String) {
-        var data = Data(line.utf8)
+        var data = line.data(using: .utf8) ?? Data()
         data.append(0x0A)
         if handle == nil { openOrCreate() }
         if currentSize > 0, currentSize + data.count > maxBytes { rotate() }

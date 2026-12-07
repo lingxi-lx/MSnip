@@ -16,19 +16,23 @@ public struct HotKeyConflict: Equatable, Sendable {
     public let shortBadge: String
     public let detailMessage: String
     public let requiresDoublePressConfirm: Bool
+    /// 是否仅为静态「默认参考」猜测（非系统/配置实测），支持在用户确认对方已关闭后忽略
+    public let isDefaultGuess: Bool
 
     public init(
         severity: HotKeyConflictSeverity,
         owner: String,
         shortBadge: String,
         detailMessage: String,
-        requiresDoublePressConfirm: Bool
+        requiresDoublePressConfirm: Bool,
+        isDefaultGuess: Bool = false
     ) {
         self.severity = severity
         self.owner = owner
         self.shortBadge = shortBadge
         self.detailMessage = detailMessage
         self.requiresDoublePressConfirm = requiresDoublePressConfirm
+        self.isDefaultGuess = isDefaultGuess
     }
 }
 
@@ -156,15 +160,32 @@ public enum HotKeyConflictCatalog {
         HotKeyConflictProfiles.commonAppShortcut(for: combo)
     }
 
-    /// 根据正在运行的 Bundle ID 集合生成第三方应用默认热键参考列表
-    public static func runningAppEntries(for runningBundleIDs: Set<String>) -> [OccupiedHotKeyEntry] {
+    /// 单条「默认参考」热键的稳定去重/忽略键（按应用名 + 按键签名）
+    public static func defaultEntryKey(owner: String, combo: KeyCombo) -> String {
+        "\(owner)|\(combo.keyCode)|\(combo.carbonModifiers)"
+    }
+
+    /// 根据正在运行的 Bundle ID 集合生成第三方应用默认热键参考列表：
+    /// 凡已成功读到真实偏好域的应用（`excludingBundleIDs`）整应用跳过，杜绝用户取消/改键后被默认表“复活”；
+    /// 已由用户手动忽略或实测核销的默认参考键（`dismissedKeys`）一并过滤。
+    public static func runningAppEntries(
+        for runningBundleIDs: Set<String>,
+        excludingBundleIDs: Set<String> = [],
+        dismissedKeys: Set<String> = []
+    ) -> [OccupiedHotKeyEntry] {
         var out: [OccupiedHotKeyEntry] = []
         for profile in HotKeyConflictProfiles.knownApps {
-            let active = runningBundleIDs.contains { bid in
-                profile.bundleIDPrefixes.contains { bid.lowercased().hasPrefix($0.lowercased()) }
+            var hasAnyRunning = false
+            var hasUnverifiedRunning = false
+            for bid in runningBundleIDs {
+                let lower = bid.lowercased()
+                guard profile.bundleIDPrefixes.contains(where: { lower.hasPrefix($0.lowercased()) }) else { continue }
+                hasAnyRunning = true
+                if !excludingBundleIDs.contains(bid) { hasUnverifiedRunning = true }
             }
-            guard active else { continue }
+            guard hasAnyRunning && hasUnverifiedRunning else { continue }
             for b in profile.bindings {
+                if dismissedKeys.contains(defaultEntryKey(owner: profile.appName, combo: b.combo)) { continue }
                 out.append(OccupiedHotKeyEntry(
                     combo: b.combo,
                     owner: profile.appName,
@@ -184,7 +205,8 @@ public enum HotKeyConflictCatalog {
         ownBindings: [GlobalHotKeyAction: KeyCombo],
         systemEntries: [OccupiedHotKeyEntry],
         runningAppEntries: [OccupiedHotKeyEntry],
-        carbonExclusiveOccupied: Bool
+        carbonExclusiveOccupied: Bool,
+        ignoreDefaultGuesses: Bool = false
     ) -> [HotKeyConflict] {
         var results: [HotKeyConflict] = []
 
@@ -219,15 +241,17 @@ public enum HotKeyConflictCatalog {
 
         for app in runningAppEntries where app.combo == combo {
             let isLiveCfg = (app.sourceKind == .appConfigLive)
+            if ignoreDefaultGuesses && !isLiveCfg { continue }
             let msg = isLiveCfg
                 ? L("「%@」已配置热键（%@），会直接冲突", app.owner, app.feature)
-                : L("「%@」运行中 · %@默认热键，可能冲突", app.owner, app.feature)
+                : L("「%@」运行中 · %@默认热键（若已取消可忽略）", app.owner, app.feature)
             results.append(HotKeyConflict(
                 severity: isLiveCfg ? .blocking : .warning,
                 owner: app.owner,
-                shortBadge: isLiveCfg ? L("%@已占用", app.owner) : L("%@运行中", app.owner),
+                shortBadge: isLiveCfg ? L("%@已占用", app.owner) : L("%@默认参考", app.owner),
                 detailMessage: msg,
-                requiresDoublePressConfirm: isLiveCfg
+                requiresDoublePressConfirm: isLiveCfg,
+                isDefaultGuess: !isLiveCfg
             ))
         }
 
@@ -378,32 +402,119 @@ public enum HotKeyConflictProfiles {
         return KeyCombo(keyCode: UInt32(code), carbonModifiers: mask)
     }
 
+    /// 只要其偏好域可读，即完全以真实配置为准（即使全部全局热键均已清空，也不回填静态默认表）
+    public static func isAlwaysLiveVerifiedBundleID(_ bundleID: String) -> Bool {
+        let lower = bundleID.lowercased()
+        return lower.hasPrefix("com.izual.easydict") || lower.hasPrefix("com.raycast.macos")
+    }
+
+    /// Easydict（`com.izual.Easydict`）的 12 个全局热键键名映射（严格排除 15 个仅应用内生效的局部快捷键）
+    public static func easydictGlobalShortcutFeature(for key: String) -> String? {
+        switch key {
+        case "EZSelectionShortcutKey_keyHolder":            return L("划词翻译")
+        case "EZSnipShortcutKey_keyHolder":                 return L("截图翻译")
+        case "EZInputShortcutKey_keyHolder":                return L("输入翻译")
+        case "EZShowMiniShortcutKey_keyHolder":             return L("迷你窗口")
+        case "EZScreenshotOCRShortcutKey_keyHolder":        return L("静默识字")
+        case "EZToggleAutoSelectTextShortcutKey_keyHolder": return L("自动划词开关")
+        case "EZPasteboardTranslateShortcutKey_keyHolder":  return L("剪贴板翻译")
+        case "EZTranslateAndReplaceShortcutKey_keyHolder":  return L("翻译并替换")
+        case "EZPolishAndReplaceShortcutKey_keyHolder":     return L("润色并替换")
+        case "EZScreenshotOCRShortcutKey2_keyHolder":       return L("截图识字")
+        case "EZPasteboardOCRShortcutKey_keyHolder":        return L("剪贴板识字")
+        case "EZShowOCRWindowShortcutKey_keyHolder":        return L("识字窗口")
+        default: return nil
+        }
+    }
+
+    /// 解析 `Magnet` / `KeyHolder`（Easydict 等应用使用）存储在 UserDefaults 中的 `KeyCombo` JSON `Data`
+    public static func parseMagnetKeyComboData(_ data: Data) -> KeyCombo? {
+        guard !data.isEmpty, data.count <= 2048,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (obj["doubledModifiers"] as? Bool) != true,
+              let mods = obj["modifiers"] as? Int else { return nil }
+        let code: Int
+        if let keyStr = obj["key"] as? String, let mapped = sauceKeyCode(for: keyStr) {
+            code = mapped
+        } else if let rawCode = (obj["keyCode"] as? Int) ?? (obj["QWERTYKeyCode"] as? Int) {
+            code = rawCode
+        } else {
+            return nil
+        }
+        guard KeyCombo.isDisplayableKeyCode(code) else { return nil }
+        let mask = UInt32(mods) & (cmd | opt | shift | ctrl)
+        guard mask != 0 || KeyCombo.isFunctionOrNavKey(code) else { return nil }
+        return KeyCombo(keyCode: UInt32(code), carbonModifiers: mask)
+    }
+
+    /// 安全解析 `MASShortcut` 的 `NSKeyedArchiver` 二进制归档（纯 `PropertyListSerialization` 读字段，零类反序列化风险）
+    public static func parseMASShortcutArchiveData(_ data: Data) -> KeyCombo? {
+        guard data.count >= 64, data.count <= 4096,
+              data.starts(with: [0x62, 0x70, 0x6C, 0x69, 0x73, 0x74]), // "bplist"
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              (plist["$archiver"] as? String) == "NSKeyedArchiver",
+              let objects = plist["$objects"] as? [Any] else { return nil }
+        var isMAS = false
+        var found: (code: Int, flags: Int)?
+        for item in objects {
+            guard let dict = item as? [String: Any] else { continue }
+            if let cls = dict["$classname"] as? String, cls.contains("MASShortcut") { isMAS = true }
+            if found == nil, let c = dict["KeyCode"] as? Int, let f = dict["ModifierFlags"] as? Int {
+                found = (c, f)
+            }
+        }
+        guard isMAS, let found, KeyCombo.isDisplayableKeyCode(found.code) else { return nil }
+        var mask: UInt32 = 0
+        if (found.flags & (1 << 17)) != 0 { mask |= shift }
+        if (found.flags & (1 << 18)) != 0 { mask |= ctrl }
+        if (found.flags & (1 << 19)) != 0 { mask |= opt }
+        if (found.flags & (1 << 20)) != 0 { mask |= cmd }
+        guard mask != 0 || KeyCombo.isFunctionOrNavKey(found.code) else { return nil }
+        return KeyCombo(keyCode: UInt32(found.code), carbonModifiers: mask)
+    }
+
+    private static let sauceKeyTable =
+        "a:0 s:1 d:2 f:3 h:4 g:5 z:6 x:7 c:8 v:9 b:11 q:12 w:13 e:14 r:15 y:16 t:17 " +
+        "one:18 two:19 three:20 four:21 six:22 five:23 equal:24 nine:25 seven:26 minus:27 " +
+        "eight:28 zero:29 rightBracket:30 o:31 u:32 leftBracket:33 i:34 p:35 return:36 l:37 " +
+        "j:38 quote:39 k:40 semicolon:41 backslash:42 comma:43 slash:44 n:45 m:46 period:47 " +
+        "tab:48 space:49 grave:50 delete:51 escape:53 f17:64 f18:79 f19:80 f20:90 f5:96 f6:97 " +
+        "f7:98 f3:99 f8:100 f9:101 f11:103 f13:105 f16:106 f14:107 f10:109 f12:111 f15:113 f4:118 f2:120 f1:122"
+
+    private static func sauceKeyCode(for name: String) -> Int? {
+        for pair in sauceKeyTable.components(separatedBy: " ") {
+            let parts = pair.components(separatedBy: ":")
+            if parts.count == 2 && parts[0] == name { return Int(parts[1]) }
+        }
+        return nil
+    }
+
     /// 所有 macOS 应用通用的高频菜单快捷键（设为全局热键会拦截前台所有应用）
     public static func commonAppShortcut(for combo: KeyCombo) -> (short: String, detail: String, requiresConfirm: Bool)? {
         let code = Int(combo.keyCode)
         if combo.carbonModifiers == cmd {
-            let map: [Int: (String, String, Bool)] = [
-                kVK_ANSI_C: (L("拦截复制"), L("通用「复制 (⌘C)」"), true),
-                kVK_ANSI_V: (L("拦截粘贴"), L("通用「粘贴 (⌘V)」"), true),
-                kVK_ANSI_X: (L("拦截剪切"), L("通用「剪切 (⌘X)」"), true),
-                kVK_ANSI_Z: (L("拦截撤销"), L("通用「撤销 (⌘Z)」"), true),
-                kVK_ANSI_A: (L("拦截全选"), L("通用「全选 (⌘A)」"), true),
-                kVK_ANSI_S: (L("拦截保存"), L("通用「保存 (⌘S)」"), true),
-                kVK_ANSI_W: (L("拦截关闭"), L("通用「关闭窗口 (⌘W)」"), true),
-                kVK_ANSI_Q: (L("拦截退出"), L("通用「退出应用 (⌘Q)」"), true),
-                kVK_ANSI_H: (L("拦截隐藏"), L("通用「隐藏应用 (⌘H)」"), true),
-                kVK_ANSI_M: (L("拦截最小化"), L("通用「最小化 (⌘M)」"), true),
-                kVK_ANSI_N: (L("拦截新建"), L("通用「新建 (⌘N)」"), false),
-                kVK_ANSI_T: (L("拦截新标签"), L("通用「新标签页 (⌘T)」"), false),
-                kVK_ANSI_R: (L("拦截刷新"), L("通用「刷新 (⌘R)」"), false),
-                kVK_ANSI_F: (L("拦截查找"), L("通用「查找 (⌘F)」"), false),
-                kVK_ANSI_P: (L("拦截打印"), L("通用「打印 (⌘P)」"), false),
-                kVK_ANSI_Comma: (L("拦截偏好"), L("通用「应用设置 (⌘,)」"), false),
-                kVK_ANSI_1: (L("拦截标签 1"), L("浏览器/编辑器「标签 1 (⌘1)」"), false),
-                kVK_ANSI_2: (L("拦截标签 2"), L("浏览器/编辑器「标签 2 (⌘2)」"), false),
-                kVK_ANSI_3: (L("拦截标签 3"), L("浏览器/编辑器「标签 3 (⌘3)」"), false)
-            ]
-            if let hit = map[code] { return hit }
+            switch code {
+            case kVK_ANSI_C: return (L("拦截复制"), L("通用「复制 (⌘C)」"), true)
+            case kVK_ANSI_V: return (L("拦截粘贴"), L("通用「粘贴 (⌘V)」"), true)
+            case kVK_ANSI_X: return (L("拦截剪切"), L("通用「剪切 (⌘X)」"), true)
+            case kVK_ANSI_Z: return (L("拦截撤销"), L("通用「撤销 (⌘Z)」"), true)
+            case kVK_ANSI_A: return (L("拦截全选"), L("通用「全选 (⌘A)」"), true)
+            case kVK_ANSI_S: return (L("拦截保存"), L("通用「保存 (⌘S)」"), true)
+            case kVK_ANSI_W: return (L("拦截关闭"), L("通用「关闭窗口 (⌘W)」"), true)
+            case kVK_ANSI_Q: return (L("拦截退出"), L("通用「退出应用 (⌘Q)」"), true)
+            case kVK_ANSI_H: return (L("拦截隐藏"), L("通用「隐藏应用 (⌘H)」"), true)
+            case kVK_ANSI_M: return (L("拦截最小化"), L("通用「最小化 (⌘M)」"), true)
+            case kVK_ANSI_N: return (L("拦截新建"), L("通用「新建 (⌘N)」"), false)
+            case kVK_ANSI_T: return (L("拦截新标签"), L("通用「新标签页 (⌘T)」"), false)
+            case kVK_ANSI_R: return (L("拦截刷新"), L("通用「刷新 (⌘R)」"), false)
+            case kVK_ANSI_F: return (L("拦截查找"), L("通用「查找 (⌘F)」"), false)
+            case kVK_ANSI_P: return (L("拦截打印"), L("通用「打印 (⌘P)」"), false)
+            case kVK_ANSI_Comma: return (L("拦截偏好"), L("通用「应用设置 (⌘,)」"), false)
+            case kVK_ANSI_1: return (L("拦截标签 1"), L("浏览器/编辑器「标签 1 (⌘1)」"), false)
+            case kVK_ANSI_2: return (L("拦截标签 2"), L("浏览器/编辑器「标签 2 (⌘2)」"), false)
+            case kVK_ANSI_3: return (L("拦截标签 3"), L("浏览器/编辑器「标签 3 (⌘3)」"), false)
+            default: break
+            }
         }
         if combo.carbonModifiers == (cmd | shift) {
             if code == kVK_ANSI_Z { return (L("拦截重做"), L("通用「重做 (⇧⌘Z)」"), false) }
@@ -412,11 +523,11 @@ public enum HotKeyConflictProfiles {
         return nil
     }
 
-    /// 将 `KeyboardShortcuts_<feature>` 键名清洗为可读标签
+    /// 将 `KeyboardShortcuts_<feature>` / `*_keyHolder` 等偏好键名清洗为可读标签
     public static func humanizeShortcutKeyName(_ key: String) -> String {
-        let trimmed = key.hasPrefix("KeyboardShortcuts_")
-            ? String(key.dropFirst("KeyboardShortcuts_".count))
-            : key
-        return trimmed.isEmpty ? L("自定义热键") : trimmed
+        var s = key
+        if s.hasPrefix("KeyboardShortcuts_") { s = String(s.dropFirst("KeyboardShortcuts_".count)) }
+        if s.hasSuffix("_keyHolder") { s = String(s.dropLast("_keyHolder".count)) }
+        return s.isEmpty ? L("自定义热键") : s
     }
 }

@@ -176,7 +176,7 @@ enum CloudAPITranslator {
                 .replacingOccurrences(of: "{{text}}", with: jsonEscape(joined))
                 .replacingOccurrences(of: "{{to}}", with: target.tencentCode)
                 .replacingOccurrences(of: "{{from}}", with: source.tencentCode)
-            req.httpBody = Data(bodyStr.utf8)
+            req.httpBody = bodyStr.data(using: .utf8)
             return PreparedRequest(request: req, isOfficialDeepL: false, webhookPath: profile.customResponsePath.trimmingCharacters(in: .whitespacesAndNewlines))
 
         default:
@@ -306,9 +306,10 @@ enum CloudRequestHelper {
         return cs
     }()
 
+    static func utf8Data(_ s: String) -> Data { s.data(using: .utf8) ?? Data() }
     static func formEncode(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: formAllowed) ?? s }
     static func formBody(_ pairs: [(String, String)]) -> String { pairs.map { "\($0.0)=\(formEncode($0.1))" }.joined(separator: "&") }
-    static func md5Hex(_ s: String) -> String { Insecure.MD5.hash(data: Data(s.utf8)).withUnsafeBytes { hexString(Data($0)) } }
+    static func md5Hex(_ s: String) -> String { Insecure.MD5.hash(data: utf8Data(s)).withUnsafeBytes { hexString(Data($0)) } }
     static func sha256Hex(_ data: Data) -> String { SHA256.hash(data: data).withUnsafeBytes { hexString(Data($0)) } }
     static func hmacSHA256(key: Data, msg: Data) -> Data {
         HMAC<SHA256>.authenticationCode(for: msg, using: SymmetricKey(data: key)).withUnsafeBytes { Data($0) }
@@ -326,7 +327,7 @@ enum CloudRequestHelper {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        req.httpBody = Data(formBody(pairs).utf8)
+        req.httpBody = utf8Data(formBody(pairs))
         return req
     }
 
@@ -347,12 +348,12 @@ enum CloudRequestHelper {
         let signedHeaders = "content-type;host"
         let canonicalReq = "POST\n/\n\n\(canonicalHeaders)\n\(signedHeaders)\n\(sha256Hex(payloadData))"
         let credScope = "\(dateStr)/\(service)/tc3_request"
-        let stringToSign = "TC3-HMAC-SHA256\n\(ts)\n\(credScope)\n\(sha256Hex(Data(canonicalReq.utf8)))"
+        let stringToSign = "TC3-HMAC-SHA256\n\(ts)\n\(credScope)\n\(sha256Hex(utf8Data(canonicalReq)))"
 
-        let kDate = hmacSHA256(key: Data(("TC3" + secretKey).utf8), msg: Data(dateStr.utf8))
-        let kService = hmacSHA256(key: kDate, msg: Data(service.utf8))
-        let kSigning = hmacSHA256(key: kService, msg: Data("tc3_request".utf8))
-        let sig = hexString(hmacSHA256(key: kSigning, msg: Data(stringToSign.utf8)))
+        let kDate = hmacSHA256(key: utf8Data("TC3" + secretKey), msg: utf8Data(dateStr))
+        let kService = hmacSHA256(key: kDate, msg: utf8Data(service))
+        let kSigning = hmacSHA256(key: kService, msg: utf8Data("tc3_request"))
+        let sig = hexString(hmacSHA256(key: kSigning, msg: utf8Data(stringToSign)))
         let auth = "TC3-HMAC-SHA256 Credential=\(secretID)/\(credScope), SignedHeaders=\(signedHeaders), Signature=\(sig)"
 
         var req = URLRequest(url: URL(string: "https://\(host)")!, timeoutInterval: timeout)
@@ -378,7 +379,7 @@ enum CloudRequestHelper {
         let input = scalars.count <= 20
             ? signSource
             : (String(String.UnicodeScalarView(scalars.prefix(10))) + "\(scalars.count)" + String(String.UnicodeScalarView(scalars.suffix(10))))
-        let sign = sha256Hex(Data((appKey + input + salt + curtime + appSecret).utf8))
+        let sign = sha256Hex(utf8Data(appKey + input + salt + curtime + appSecret))
         var pairs = extraPairs
         pairs.append(contentsOf: [("appKey", appKey), ("salt", salt), ("sign", sign), ("signType", "v3"), ("curtime", curtime)])
         return makeFormPostRequest(url: url, pairs: pairs, timeout: timeout)

@@ -178,7 +178,7 @@ extension ToolbarView {
                 },
                 action: .save
             ))
-            list.append(iconAction(x: &x, y: y, h: h, symbol: "xmark", tip: L("退出截图 (%@ / Esc / 右键)", keyUpper(.cancel)), enabled: true, tint: MSnipUITheme.inkSecondary, action: .cancel))
+            list.append(iconAction(x: &x, y: y, h: h, symbol: "xmark", tip: L("直接退出截图 (%@)", keyUpper(.cancel)), enabled: true, tint: MSnipUITheme.inkSecondary, action: .cancel))
             list.append(primaryConfirmItem(x: &x, y: y, h: h, label: L("复制"), tip: L("复制到剪贴板 (%@ / ↩ / 双击选区)", keyUpper(.copy))))
         }
 

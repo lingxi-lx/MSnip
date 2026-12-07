@@ -180,7 +180,7 @@ private extension NSTextField {
 
 /// 设置页快捷键冲突体检、优先接管开关、实测侦探与行内徽标共享状态盒（保持主窗口文件精简）
 @MainActor
-struct ShortcutConflictUIState {
+final class ShortcutConflictUIState {
     var topStrip: GeekCardView?
     var globalScrollView: NSScrollView?
     var globalScrollContent: GeekFlippedView?

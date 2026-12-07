@@ -16,7 +16,7 @@ extension OverlayView {
         }
     }
 
-    /// 首帧、跨窗和系统栏立即出框。同一窗口内由落点精查提交切换，避免临时窗口框抢占高亮。
+    /// 首帧、跨窗、系统栏及已预索引/已缓存的精确控件 0ms 直接上屏；未预索引区域低延迟并行精查补齐。
     func updateAutoSnap(at localPoint: CGPoint, previousPoint: CGPoint? = nil, immediate: Bool = false, fastWindowOnly: Bool? = nil) {
         guard selection == nil else { return }
         guard autoSnapEnabled else {
@@ -27,18 +27,17 @@ extension OverlayView {
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        let dist = previousPoint.map { hypot(localPoint.x - $0.x, localPoint.y - $0.y) } ?? 0
         if previousPoint != nil && !immediate {
+            let dist = previousPoint.map { hypot(localPoint.x - $0.x, localPoint.y - $0.y) } ?? 0
             let dtMove = max(0.004, min(0.12, now - autoSnap.lastMoveUptime))
             let instSpeed = dist / CGFloat(dtMove)
-            autoSnap.smoothedSpeed = (dtMove > 0.08) ? instSpeed : (autoSnap.smoothedSpeed * 0.65 + instSpeed * 0.35)
+            autoSnap.smoothedSpeed = (dtMove > 0.06) ? instSpeed : (autoSnap.smoothedSpeed * 0.55 + instSpeed * 0.45)
         } else {
             autoSnap.smoothedSpeed = 0
         }
         autoSnap.lastMoveUptime = now
 
-        let isFastSweep = !immediate && (fastWindowOnly != true) && (autoSnap.smoothedSpeed > 950.0)
-        let fast = regionDetector.fastMemoryHierarchy(at: localPoint, in: snapshot, windowOnly: fastWindowOnly == true, panelsOnly: isFastSweep)
+        let fast = regionDetector.fastMemoryHierarchy(at: localPoint, in: snapshot, windowOnly: fastWindowOnly == true, panelsOnly: false)
         let crossedWindow: Bool = {
             switch (autoSnap.activeWindowRect, fast.winRect) {
             case (nil, nil): return false
@@ -53,32 +52,54 @@ extension OverlayView {
             autoSnap.manualTierIndex = nil
         }
 
+        // 鼠标进入尚未建立空间预索引的外部窗口时，立即在后台建表（完成后自动刷新，后续 120Hz 纯内存命中）
+        if snapshot.isSamplerReady && !fast.isComplete && !fast.isIndexed && fastWindowOnly != true {
+            regionDetector.prepareWindowIndex(at: localPoint, in: snapshot, onReady: makePreindexRefreshHandler())
+        }
+
+        let hadBox = (autoSnap.displayedRect != nil)
         if fast.isComplete || hoveredAutoRect == nil || crossedWindow {
             autoSnap.discardHoverProbe()
             autoSnap.activeWindowRect = fast.winRect
-            autoSnap.confirmedPoint = fast.isComplete ? localPoint : nil
+            autoSnap.confirmedPoint = (fast.isComplete || (fast.isIndexed && fast.hasLeafHit)) ? localPoint : nil
             autoSnap.stickyTrail.reset(to: fast.hierarchy.preferredRect)
-            applyDetectedSnapStack(fast.hierarchy, animated: !crossedWindow)
-        }
-        if fast.isComplete || fastWindowOnly == true { return }
-        let current = hoveredAutoRect
-        autoSnap.hoverDwell.moved(to: localPoint, current: current)
-        if isFastSweep, current?.contains(localPoint) == true {
-            // 在同一个框内扫过时只推迟精查。离开当前框后，即使仍在快速移动，也定期探测新位置。
-            autoSnap.discardHoverProbe()
-            scheduleTrailingSnapSettle(after: 0.055)
-            return
-        }
-        if !isFastSweep, fast.hasFineHit, let cached = fast.hierarchy.preferredRect, let current {
-            autoSnap.hoverDwell.noteCacheHit(cached, current: current, point: localPoint, now: now)
+            // 除首帧出框外，跨窗口与快扫全部启用连续临界阻尼弹簧过渡，杜绝生硬瞬移
+            applyDetectedSnapStack(fast.hierarchy, animated: hadBox)
+        } else if fastWindowOnly != true, fast.hasFineHit || fast.isIndexed {
+            // 内存空间表/预索引命中：切入子控件或相邻兄弟项时当帧 0ms 切换目标并由弹簧平滑追赶；
+            // 若是从小控件滑进 4px 缝隙退回外层大容器，交由下方短暂防闪保护，扫过一排按钮时绝不闪出外层大框。
+            var trail = autoSnap.stickyTrail
+            let resolved = trail.resolve(fast.hierarchy, at: localPoint)
+            if let nextRect = resolved.preferredRect {
+                let steppingOutToEnclosing = hoveredAutoRect.map { AutoSnapPolicy.isStrictlyInside($0, nextRect) } ?? false
+                if !steppingOutToEnclosing,
+                   AutoSnapPolicy.fastCacheMayReplace(current: hoveredAutoRect, fastInnermost: nextRect, point: localPoint) {
+                    autoSnap.stickyTrail = trail
+                    if fast.isIndexed && fast.hasLeafHit {
+                        autoSnap.confirmedPoint = localPoint
+                        autoSnap.discardHoverProbe()
+                    } else {
+                        autoSnap.confirmedPoint = nil
+                    }
+                    applyDetectedSnapStack(resolved, animated: true)
+                }
+            }
         }
 
-        let minInterval: TimeInterval = (isFastSweep || dist > 14.0) ? 0.038 : 0.020
+        if fast.isComplete || fastWindowOnly == true { return }
+        if fast.isIndexed && fast.hasLeafHit {
+            if hoveredAutoRect?.contains(localPoint) == true { autoSnap.confirmedPoint = localPoint }
+            return
+        }
+        let current = hoveredAutoRect
+        autoSnap.hoverDwell.moved(to: localPoint, current: current)
+
+        let minInterval: TimeInterval = 0.008
         let elapsed = now - autoSnap.lastQueryDispatchUptime
         if immediate || elapsed >= minInterval {
             dispatchRefinedSnapQuery(at: localPoint)
         } else {
-            scheduleTrailingSnapSettle(after: max(0.016, minInterval - elapsed))
+            scheduleTrailingSnapSettle(after: max(0.008, minInterval - elapsed))
         }
     }
 
@@ -101,16 +122,21 @@ extension OverlayView {
             guard let target = stable.preferredRect,
                   AutoSnapPolicy.refinedResultMayApply(target: target, queryPoint: localPoint, livePoint: live, current: current) else { return }
             self.autoSnap.appliedSeq = seq
-            let delay = self.autoSnap.hoverDwell.remainingDelay(for: target, current: current, point: live,
-                                                                now: ProcessInfo.processInfo.systemUptime)
-            if delay > 0 {
-                self.scheduleTrailingSnapSettle(after: delay)
-                return
+            // 仅在极慢移动从小控件退回外层大容器时做短暂防闪缝保护；常规与快扫 0ms 立即落位
+            if let current, self.autoSnap.smoothedSpeed <= 320, AutoSnapPolicy.isStrictlyInside(current, target) {
+                let delay = self.autoSnap.hoverDwell.remainingDelay(for: target, current: current, point: live,
+                                                                    now: ProcessInfo.processInfo.systemUptime)
+                if delay > 0 {
+                    self.scheduleTrailingSnapSettle(after: delay)
+                    return
+                }
+            } else {
+                self.autoSnap.hoverDwell.reset()
             }
             self.autoSnap.stickyTrail = trail
             self.autoSnap.confirmedPoint = localPoint
             self.autoSnap.activeWindowRect = winRect
-            self.applyDetectedSnapStack(stable, animated: sameWindow)
+            self.applyDetectedSnapStack(stable, animated: self.autoSnap.displayedRect != nil)
         }
     }
 
@@ -150,21 +176,34 @@ extension OverlayView {
         glideDisplayedSnap(to: target, kind: animated ? .hover : nil)
     }
 
-    /// 真实目标已立即生效（点击、尺寸标注与截取都用它），这里只让画面上的框追过去：
-    /// 能过渡时从当前画面位置起播（中途换目标会顺势转向），结束时精确落在目标边界上；否则直接到位
+    /// 真实目标已立即生效（点击、尺寸标注与截取都用它），这里让画面上的框通过连续二阶临界阻尼弹簧丝滑追过去：
+    /// 无论快扫、跨窗口还是大面积缩放，中途换目标都完整继承当前速度（C¹ 连续），彻底杜绝瞬移与折角卡顿。
     private func glideDisplayedSnap(to target: CGRect, kind: SnapGlide.Kind?) {
         let previous = autoSnap.displayedRect
-        if let from = previous, let kind,
-           let duration = SnapGlide.duration(from: from, to: target, kind: kind,
-                                              reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
-            autoSnap.glideFrom = from
-            autoSnap.glideStart = CACurrentMediaTime()
-            autoSnap.glideDuration = duration
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if let from = previous, let kind, !reduceMotion, !from.isEmpty, !target.isEmpty {
+            let maxDiff = max(abs(target.minX - from.minX), abs(target.minY - from.minY),
+                              abs(target.maxX - from.maxX), abs(target.maxY - from.maxY))
+            if maxDiff < 0.75 && !autoSnap.isGliding {
+                stopSnapGlide(cancelPendingQuery: false)
+                autoSnap.spring.reset(to: target)
+                autoSnap.displayedRect = target
+                invalidateAutoSnapTransition(from: previous, to: target)
+                return
+            }
+            if !autoSnap.isGliding {
+                autoSnap.spring.reset(to: from)
+                // 首帧置 0，让当帧 VSync 立即按 1 帧步长起步，零启动停顿
+                autoSnap.lastSpringTick = 0
+            }
+            autoSnap.springOmega = (kind == .tierChange) ? 40.0 : 52.0
             autoSnap.isGliding = true
             if !isOverlayVSyncActive { startOverlayVSync() }
-            invalidateAutoSnapTransition(from: previous, to: from)
+            // 立即刷新 HUD 尺寸与边框颜色，画面框位置交由 120Hz VSync 弹簧平滑推进
+            invalidateAutoSnapTransition(from: previous, to: autoSnap.displayedRect)
         } else {
             stopSnapGlide(cancelPendingQuery: false)
+            autoSnap.spring.reset(to: target)
             autoSnap.displayedRect = target
             invalidateAutoSnapTransition(from: previous, to: target)
         }
@@ -212,20 +251,15 @@ extension OverlayView {
         autoSnap.isGliding = false
     }
 
-    func autoSnapHudText(for targetRect: CGRect) -> String {
+    func autoSnapHudText(for targetRect: CGRect) -> (primary: String, detail: String?) {
         let pxW = Int((targetRect.width * snapshot.scaleFactor).rounded())
         let pxH = Int((targetRect.height * snapshot.scaleFactor).rounded())
         let prefix = isRecordingMode ? L("录屏 · ") : quickLaunchMode.hudPrefix
-        let tierInfo: String
-        if autoSnap.stack.count > 1 {
-            let kind = semanticTierLabel(for: targetRect)
-            tierInfo = L("  ·  %@ %@/%@ 滚轮切层", kind, autoSnap.index + 1, autoSnap.stack.count)
-        } else {
-            let pxX = Int((targetRect.minX * snapshot.scaleFactor).rounded())
-            let pxY = Int((targetRect.minY * snapshot.scaleFactor).rounded())
-            tierInfo = "  (\(pxX),\(pxY))"
-        }
-        return "\(prefix)\(pxW) × \(pxH) px\(tierInfo)"
+        let primary = "\(prefix)\(pxW) × \(pxH)"
+        let detail: String? = autoSnap.stack.count > 1
+            ? L("· %@ %@/%@ · 滚轮", semanticTierLabel(for: targetRect), autoSnap.index + 1, autoSnap.stack.count)
+            : nil
+        return (primary, detail)
     }
 
     private func semanticTierLabel(for rect: CGRect) -> String {
@@ -233,6 +267,13 @@ extension OverlayView {
         if let winRect = autoSnap.activeWindowRect, Self.isSameRegion(rect, winRect, tol: 6) { return L("窗口") }
         if rect.width <= 160 && rect.height <= 72 { return L("控件") }
         return L("区域")
+    }
+
+    private func makePreindexRefreshHandler() -> @MainActor () -> Void {
+        { [weak self] in
+            guard let self, self.selection == nil, self.dragOp == nil else { return }
+            self.refreshAutoSnapAtCurrentMouse()
+        }
     }
 
     @objc private func onOverlayVSyncTick(_ link: CADisplayLink) {
@@ -246,7 +287,10 @@ extension OverlayView {
             if !snapshot.isSamplerReady {
                 snapshot.preheatSamplerInBackground { [weak self] in
                     guard let self else { return }
-                    if self.selection == nil { self.refreshAutoSnapAtCurrentMouse() }
+                    if self.selection == nil {
+                        self.regionDetector.prepareVisibleWindows(in: self.snapshot, onReady: self.makePreindexRefreshHandler())
+                        self.refreshAutoSnapAtCurrentMouse()
+                    }
                     self.syncMagnifierView()
                 }
             }
@@ -275,9 +319,13 @@ extension OverlayView {
             return
         }
         let previous = autoSnap.displayedRect
-        let progress = autoSnap.glideDuration > 0 ? (CACurrentMediaTime() - autoSnap.glideStart) / autoSnap.glideDuration : 1
-        autoSnap.displayedRect = SnapGlide.frame(from: autoSnap.glideFrom, to: target, progress: progress)
-        if progress >= 1 { stopSnapGlide(cancelPendingQuery: false) }
+        let now = CACurrentMediaTime()
+        let fallbackDt = 1.0 / Double(max(60, snapshot.screen.maximumFramesPerSecond))
+        let dt = autoSnap.lastSpringTick > 0 ? (now - autoSnap.lastSpringTick) : fallbackDt
+        autoSnap.lastSpringTick = now
+        let stillMoving = autoSnap.spring.step(toward: target, dt: dt, omega: autoSnap.springOmega)
+        autoSnap.displayedRect = autoSnap.spring.rect
+        if !stillMoving { stopSnapGlide(cancelPendingQuery: false) }
         invalidateAutoSnapTransition(from: previous, to: autoSnap.displayedRect)
     }
 
@@ -508,52 +556,60 @@ final class OverlayDimAndSnapView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(highlightRect: CGRect?, showDim: Bool, showSnapBorder: Bool, borderColor: CGColor) {
+    func update(highlightRect: CGRect?, showDim: Bool, showSnapBorder: Bool, borderColor: CGColor, scale: CGFloat = 2.0) {
         let w = bounds.width, h = bounds.height
+        let s = max(1.0, scale)
+        func snapPx(_ v: CGFloat) -> CGFloat { (v * s).rounded() / s }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
+        let aligned: CGRect? = highlightRect.flatMap { raw in
+            guard raw.width > 0, raw.height > 0 else { return nil }
+            let clamped = raw.intersection(bounds)
+            guard !clamped.isNull, clamped.width > 0, clamped.height > 0 else { return nil }
+            let x0 = snapPx(clamped.minX), y0 = snapPx(clamped.minY)
+            let x1 = snapPx(clamped.maxX), y1 = snapPx(clamped.maxY)
+            guard x1 > x0, y1 > y0 else { return nil }
+            return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+        }
+
         if !showDim {
             dimTop.isHidden = true; dimBottom.isHidden = true
             dimLeft.isHidden = true; dimRight.isHidden = true
-        } else if let raw = highlightRect, raw.width > 0, raw.height > 0 {
-            let hl = raw.intersection(bounds)
-            if hl.isNull || hl.width <= 0 || hl.height <= 0 {
-                dimTop.isHidden = false; dimTop.frame = bounds
-                dimBottom.isHidden = true; dimLeft.isHidden = true; dimRight.isHidden = true
-            } else {
-                let topH = max(0, hl.minY), botH = max(0, h - hl.maxY)
-                let leftW = max(0, hl.minX), rightW = max(0, w - hl.maxX)
-                dimTop.isHidden = topH <= 0; dimTop.frame = CGRect(x: 0, y: 0, width: w, height: topH)
-                dimBottom.isHidden = botH <= 0; dimBottom.frame = CGRect(x: 0, y: hl.maxY, width: w, height: botH)
-                dimLeft.isHidden = leftW <= 0; dimLeft.frame = CGRect(x: 0, y: hl.minY, width: leftW, height: hl.height)
-                dimRight.isHidden = rightW <= 0; dimRight.frame = CGRect(x: hl.maxX, y: hl.minY, width: rightW, height: hl.height)
-            }
+        } else if let hl = aligned {
+            let topH = max(0, hl.minY), botH = max(0, h - hl.maxY)
+            let leftW = max(0, hl.minX), rightW = max(0, w - hl.maxX)
+            dimTop.isHidden = topH <= 0; dimTop.frame = CGRect(x: 0, y: 0, width: w, height: topH)
+            dimBottom.isHidden = botH <= 0; dimBottom.frame = CGRect(x: 0, y: hl.maxY, width: w, height: botH)
+            dimLeft.isHidden = leftW <= 0; dimLeft.frame = CGRect(x: 0, y: hl.minY, width: leftW, height: hl.height)
+            dimRight.isHidden = rightW <= 0; dimRight.frame = CGRect(x: hl.maxX, y: hl.minY, width: rightW, height: hl.height)
         } else {
             dimTop.isHidden = false; dimTop.frame = bounds
             dimBottom.isHidden = true; dimLeft.isHidden = true; dimRight.isHidden = true
         }
 
-        if showSnapBorder, let raw = highlightRect, raw.width > 0, raw.height > 0 {
+        if showSnapBorder, let hl = aligned {
             snapBorder.isHidden = false
             snapBorder.borderColor = borderColor
-            snapBorder.frame = raw.insetBy(dx: -0.5, dy: -0.5)
+            snapBorder.frame = hl.insetBy(dx: -0.5, dy: -0.5)
         } else {
             snapBorder.isHidden = true
         }
     }
 }
 
-/// 独立缓存的尺寸/状态胶囊视图（带静态 `shadowPath`，过渡滑行期间仅 GPU 移动坐标，零文本重绘）
+/// 独立缓存的尺寸/状态胶囊视图（主次分色 + 四向外部避让 + 静态 `shadowPath`，过渡滑行期间仅 GPU 移动坐标，零文本重绘）
 final class OverlayHudPillView: NSView {
-    private static let textAttrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .semibold),
-        .foregroundColor: MSnipUITheme.inkPrimary
-    ]
+    private static let primaryFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+    private static let detailFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .medium)
+    private static let primaryAttrs: [NSAttributedString.Key: Any] = [.font: primaryFont]
+    private static let detailAttrs: [NSAttributedString.Key: Any] = [.font: detailFont]
 
-    private var currentText: String = ""
-    private var textSize: CGSize = .zero
+    private var currentPrimary: String = ""
+    private var currentDetail: String = ""
+    private var primaryW: CGFloat = 0
+    private var detailW: CGFloat = 0
 
     override var isFlipped: Bool { true }
 
@@ -562,9 +618,9 @@ final class OverlayHudPillView: NSView {
         wantsLayer = true
         layer?.masksToBounds = false
         layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.18
-        layer?.shadowRadius = 6
-        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        layer?.shadowOpacity = 0.14
+        layer?.shadowRadius = 5
+        layer?.shadowOffset = CGSize(width: 0, height: -1.5)
         isHidden = true
     }
 
@@ -573,49 +629,59 @@ final class OverlayHudPillView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(text: String?, anchorRect: CGRect?, containerBounds: CGRect) {
-        guard let text, !text.isEmpty, let anchor = anchorRect else {
+    func update(
+        primary: String?,
+        detail: String? = nil,
+        anchorRect: CGRect?,
+        containerBounds: CGRect,
+        avoidRects: [CGRect] = [],
+        topMargin: CGFloat = 8
+    ) {
+        guard let primary, !primary.isEmpty, let anchor = anchorRect else {
             if !isHidden { isHidden = true }
             return
         }
+        let nextDetail = detail ?? ""
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
 
-        let textChanged = (text != currentText)
-        if textChanged {
-            currentText = text
-            textSize = (text as NSString).size(withAttributes: Self.textAttrs)
-            let w = ceil(textSize.width + 16), h: CGFloat = 24
+        if primary != currentPrimary || nextDetail != currentDetail {
+            currentPrimary = primary
+            currentDetail = nextDetail
+            primaryW = ceil((primary as NSString).size(withAttributes: Self.primaryAttrs).width)
+            detailW = nextDetail.isEmpty ? 0 : ceil((nextDetail as NSString).size(withAttributes: Self.detailAttrs).width)
+            let w = primaryW + (detailW > 0 ? (5 + detailW) : 0) + 14
+            let h: CGFloat = 21
             if frame.size != NSSize(width: w, height: h) {
                 setFrameSize(NSSize(width: w, height: h))
-                layer?.shadowPath = CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: 6, cornerHeight: 6, transform: nil)
+                layer?.shadowPath = CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
             }
             needsDisplay = true
         }
-        let w = frame.width, h = frame.height
-        let bx = round(min(max(8, anchor.minX), containerBounds.width - w - 8))
-        let by = round(anchor.minY >= (h + 10) ? (anchor.minY - h - 7) : (anchor.minY + 7))
-        let origin = NSPoint(x: bx, y: by)
+        let origin = Geometry.hudPillOrigin(
+            pillSize: frame.size, anchor: anchor, containerBounds: containerBounds,
+            avoidRects: avoidRects, topMargin: topMargin
+        )
         if frame.origin != origin { setFrameOrigin(origin) }
         if isHidden { isHidden = false }
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard !currentText.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let pill = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6.0, cornerHeight: 6.0, transform: nil)
-        ctx.setFillColor(MSnipUITheme.cardBg.cgColor)
+        guard !currentPrimary.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let pill = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
+        ctx.setFillColor(MSnipUITheme.cardBg.withAlphaComponent(0.95).cgColor)
         ctx.addPath(pill); ctx.fillPath()
         ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor)
         ctx.setLineWidth(1.0)
         ctx.addPath(pill); ctx.strokePath()
-        GeekTheme.drawText(
-            currentText,
-            in: bounds.insetBy(dx: 4, dy: 0),
-            font: .monospacedDigitSystemFont(ofSize: 12.0, weight: .semibold),
-            color: MSnipUITheme.inkPrimary,
-            align: .center
-        )
+        let x: CGFloat = 7
+        GeekTheme.drawText(currentPrimary, in: CGRect(x: x, y: 0, width: primaryW + 1, height: bounds.height),
+                           font: Self.primaryFont, color: MSnipUITheme.inkPrimary, align: .left)
+        if !currentDetail.isEmpty {
+            GeekTheme.drawText(currentDetail, in: CGRect(x: x + primaryW + 5, y: 0, width: detailW + 1, height: bounds.height),
+                               font: Self.detailFont, color: MSnipUITheme.inkSecondary, align: .left)
+        }
     }
 }
 

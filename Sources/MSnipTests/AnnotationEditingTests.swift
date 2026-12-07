@@ -140,4 +140,14 @@ func testAnnotationEditingUpgrades() {
     check(upArrow.resizeReadoutText(for: .endPoint) == "100 px · 90°", "竖直向上箭头读数应为 100 px · 90°")
     check(smallStep.resizeReadoutText(for: .stepRadius) == "24 px", "步骤徽章半径读数应为直径 px")
     check(tailedStep.resizeReadoutText(for: .stepTail) == "40 px", "步骤尾针拖拽读数应为尾针长度 px")
+
+    // 10) 拖拽中断事务回滚（Esc / 右键中途取消移动或擦除时无脏状态且不污染撤销栈）
+    var txDoc = AnnotationDocument()
+    txDoc.append(boxAnn)
+    let beforeBounds = txDoc.objects[0].bounds
+    txDoc.beginTransaction()
+    txDoc.updateWithoutHistory(at: 0) { $0.translate(dx: 40, dy: 30) }
+    check(txDoc.objects[0].bounds != beforeBounds, "事务内拖拽中位置应已更新")
+    txDoc.rollbackTransaction()
+    check(txDoc.objects[0].bounds == beforeBounds && txDoc.undo() && txDoc.isEmpty, "事务回滚后应恢复拖拽前位置且不新增撤销记录")
 }

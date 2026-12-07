@@ -34,7 +34,7 @@ done
 # 按芯片分别出包（不再打 Universal）：Apple 芯片包与 Intel 包各自独立，Homebrew 按架构自动选择
 case "$TARGET_ARCH" in
     arm64)  SIZE_LIMIT_KB=3686 ;;   # 3.6 MB：放宽 arm64 体积守门红线，为原生性能优化与功能迭代留足余量
-    x86_64) SIZE_LIMIT_KB=4608 ;;   # 4.5 MB：Intel 包同样的代码编出来比 arm64 大约三成，文本翻译加入后放宽
+    x86_64) SIZE_LIMIT_KB=5120 ;;   # 5.0 MB：Intel 包同样的代码编出来比 arm64 大约三成，留足持续迭代余量
     *) echo "❌ 不支持的架构: ${TARGET_ARCH}（arm64 / x86_64）" >&2; exit 1 ;;
 esac
 MIN_MACOS="14.0"

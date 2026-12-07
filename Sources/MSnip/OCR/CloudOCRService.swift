@@ -270,7 +270,7 @@ enum CloudOCRService {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         LLMTranslator.applyCustomHeaders(config.customHeadersJSON, to: &req)
-        req.httpBody = Data(bodyStr.utf8)
+        req.httpBody = bodyStr.data(using: .utf8)
         return req
     }
 }

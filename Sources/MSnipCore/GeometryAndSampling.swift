@@ -239,6 +239,75 @@ public enum Geometry {
         let shaftEnd = CGPoint(x: base.x + ux * shaftDepth, y: base.y + uy * shaftDepth)
         return (shaftEnd, [to, leftWing, rightWing])
     }
+
+    /// 计算选区尺寸/切层提示胶囊的最佳原点（左上角坐标系）：
+    /// 1. 优先放在选区外侧四边（上左 → 上右 → 下左 → 下右 → 右上 → 右下 → 左上 → 左下），
+    ///    贴顶小矩形自动落到下方或侧边，绝不盖住小矩形内部内容；
+    /// 2. 避开已显示的悬浮工具栏 / 侧边按钮及刘海屏顶部安全区；
+    /// 3. 仅当四边外部全部放不下（接近全屏的大选区）时才退回选区内部四角。
+    public static func hudPillOrigin(
+        pillSize: CGSize,
+        anchor: CGRect,
+        containerBounds: CGRect,
+        avoidRects: [CGRect] = [],
+        topMargin: CGFloat = 8,
+        margin: CGFloat = 8,
+        gap: CGFloat = 7
+    ) -> CGPoint {
+        let w = pillSize.width, h = pillSize.height
+        let minTop = max(margin, topMargin)
+        let maxX = max(margin, containerBounds.width - w - margin)
+        let maxY = max(minTop, containerBounds.height - h - margin)
+        let clampX: (CGFloat) -> CGFloat = { round(min(max(margin, $0), maxX)) }
+        let clampY: (CGFloat) -> CGFloat = { round(min(max(minTop, $0), maxY)) }
+
+        var candidates: [CGPoint] = []
+        candidates.reserveCapacity(8)
+        let topY = round(anchor.minY - gap - h)
+        if topY >= minTop {
+            let lx = clampX(anchor.minX), rx = clampX(anchor.maxX - w)
+            candidates.append(CGPoint(x: lx, y: topY))
+            if abs(rx - lx) >= 4 { candidates.append(CGPoint(x: rx, y: topY)) }
+        }
+        let botY = round(anchor.maxY + gap)
+        if botY + h <= containerBounds.height - margin {
+            let lx = clampX(anchor.minX), rx = clampX(anchor.maxX - w)
+            candidates.append(CGPoint(x: lx, y: botY))
+            if abs(rx - lx) >= 4 { candidates.append(CGPoint(x: rx, y: botY)) }
+        }
+        let rightX = round(anchor.maxX + gap)
+        if rightX + w <= containerBounds.width - margin {
+            let ty = clampY(anchor.minY), by = clampY(anchor.maxY - h)
+            candidates.append(CGPoint(x: rightX, y: ty))
+            if abs(by - ty) >= 4 { candidates.append(CGPoint(x: rightX, y: by)) }
+        }
+        let leftX = round(anchor.minX - gap - w)
+        if leftX >= margin {
+            let ty = clampY(anchor.minY), by = clampY(anchor.maxY - h)
+            candidates.append(CGPoint(x: leftX, y: ty))
+            if abs(by - ty) >= 4 { candidates.append(CGPoint(x: leftX, y: by)) }
+        }
+        // 仅当四边外部全放不下（接近全屏）时才退回选区内部四角
+        if candidates.isEmpty {
+            let inL = clampX(anchor.minX + margin), inR = clampX(anchor.maxX - w - margin)
+            let inT = clampY(anchor.minY + margin), inB = clampY(anchor.maxY - h - margin)
+            candidates = [CGPoint(x: inL, y: inT), CGPoint(x: inR, y: inT), CGPoint(x: inL, y: inB), CGPoint(x: inR, y: inB)]
+        }
+
+        var best = candidates[0]
+        var bestOverlap: CGFloat = .greatestFiniteMagnitude
+        for pt in candidates {
+            let rect = CGRect(origin: pt, size: pillSize)
+            var overlap: CGFloat = 0
+            for av in avoidRects {
+                let inter = rect.intersection(av.insetBy(dx: -4, dy: -4))
+                if !inter.isNull { overlap += inter.width * inter.height }
+            }
+            if overlap == 0 { return pt }
+            if overlap < bestOverlap { bestOverlap = overlap; best = pt }
+        }
+        return best
+    }
 }
 
 // MARK: - 像素级智能卡尺测量

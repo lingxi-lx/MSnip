@@ -83,6 +83,11 @@ func testPanelSnapping() {
     let hierarchy = AutoSnapHierarchy([window, floating, nearDuplicate, input], panel: floating, leaves: [input])
     check(hierarchy.rects == [input, nearDuplicate, floating, window] && hierarchy.preferredRect == input,
           "高重叠的正文不能吞掉外框，真正的通栏输入框仍应优先")
+    let contactPanel = CGRect(x: 180, y: 6, width: 448, height: 667)
+    let contactList = CGRect(x: 180, y: 176, width: 448, height: 497)
+    let contactRow = CGRect(x: 180, y: 238, width: 448, height: 62)
+    let contactHierarchy = AutoSnapHierarchy([window, contactPanel, contactList, contactRow], panel: contactPanel, leaves: [contactRow])
+    check(contactHierarchy.preferredRect == contactRow, "与分栏等宽的联系人列表行应优先于整栏面板被选中")
     let atBlank = AutoSnapHierarchy([nearDuplicate, window], panel: floating)
     check(atBlank.rects[atBlank.index(forManualTier: nil)] == floating && atBlank.rects[atBlank.index(forManualTier: 0)] == nearDuplicate,
           "手动选最内层与自动选完整面板要区分")
@@ -94,4 +99,43 @@ func testPanelSnapping() {
           "停稳后单击直接采用已确认的面板")
     check(AutoSnapPolicy.clickTarget(preview: window, at: click, confirmedAt: nil, manualAnchor: click) == window,
           "手动切到宿主窗口再点下，应尊重手选层级")
+
+    // 浏览器右侧宽抽屉（高宽比 ~1.13，贴右底边 + 内部嵌套卡片与密集正文）与居中横版弹窗（高宽比 ~0.61）
+    let browser = CGRect(x: 0, y: 0, width: 1200, height: 700)
+    let drawer = CGRect(x: 680, y: 80, width: 520, height: 620) // h/w = 1.19，贴右底边
+    let innerCard = CGRect(x: 704, y: 310, width: 472, height: 240)
+    let dCtx = CGContext(data: nil, width: 1200, height: 700, bitsPerComponent: 8, bytesPerRow: 4800,
+                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    dCtx.translateBy(x: 0, y: 700); dCtx.scaleBy(x: 1, y: -1)
+    dCtx.setFillColor(CGColor(gray: 0.62, alpha: 1)); dCtx.fill(browser)
+    dCtx.setFillColor(CGColor(gray: 0.22, alpha: 1)); dCtx.fill(CGRect(x: 0, y: 0, width: 1200, height: 80))
+    dCtx.setFillColor(white); dCtx.fill(drawer)
+    dCtx.setFillColor(line)
+    for y in [190, 640] { dCtx.fill(CGRect(x: drawer.minX, y: CGFloat(y), width: drawer.width, height: 1)) }
+    dCtx.setFillColor(CGColor(srgbRed: 1.0, green: 0.96, blue: 0.96, alpha: 1)); dCtx.fill(innerCard)
+    dCtx.setStrokeColor(CGColor(srgbRed: 0.94, green: 0.72, blue: 0.72, alpha: 1)); dCtx.setLineWidth(1)
+    dCtx.stroke(innerCard.insetBy(dx: 0.5, dy: 0.5))
+    dCtx.setFillColor(CGColor(gray: 0.2, alpha: 1))
+    for i in 0..<18 { dCtx.fill(CGRect(x: 720 + i * 22, y: 120, width: 10, height: 14)) }
+    let dSampler = PixelSampler(cgImage: dCtx.makeImage()!)
+
+    let drawerGap = CGPoint(x: 940, y: 245)
+    let drawerPanels = VisualDetector.enclosingPanels(at: drawerGap, within: browser, sampler: dSampler, scale: 1)
+    check(drawerPanels.contains { abs($0.minX - drawer.minX) <= 2 && abs($0.minY - drawer.minY) <= 2 && abs($0.width - drawer.width) <= 2 && abs($0.height - drawer.height) <= 2 },
+          "右侧宽抽屉（高宽比 < 1.32）在留白处应被完整识别，实际 \(drawerPanels)")
+    let inCardPt = CGPoint(x: 940, y: 430)
+    let nestedPanels = VisualDetector.enclosingPanels(at: inCardPt, within: browser, sampler: dSampler, scale: 1)
+    check(nestedPanels.count >= 2 && nestedPanels.last.map { abs($0.minX - drawer.minX) <= 2 && abs($0.minY - drawer.minY) <= 2 } == true,
+          "光标在抽屉内大卡片中时，外层整块抽屉也应保留在层级栈中，实际 \(nestedPanels)")
+
+    // 居中横向弹窗（700 × 420，高宽比 0.60）
+    let modal = CGRect(x: 250, y: 140, width: 700, height: 420)
+    let mCtx = CGContext(data: nil, width: 1200, height: 700, bitsPerComponent: 8, bytesPerRow: 4800,
+                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    mCtx.translateBy(x: 0, y: 700); mCtx.scaleBy(x: 1, y: -1)
+    mCtx.setFillColor(CGColor(gray: 0.52, alpha: 1)); mCtx.fill(browser)
+    mCtx.setFillColor(white); mCtx.fill(modal)
+    let mPanels = VisualDetector.enclosingPanels(at: CGPoint(x: 600, y: 350), within: browser, sampler: PixelSampler(cgImage: mCtx.makeImage()!), scale: 1)
+    check(mPanels.first.map { abs($0.minX - modal.minX) <= 2 && abs($0.minY - modal.minY) <= 2 && abs($0.width - modal.width) <= 2 && abs($0.height - modal.height) <= 2 } == true,
+          "居中横向弹窗（高宽比 0.60）应被完整识别，实际 \(mPanels)")
 }

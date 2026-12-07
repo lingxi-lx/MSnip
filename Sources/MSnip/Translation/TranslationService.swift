@@ -8,12 +8,17 @@ import MSnipCore
 final class TranslationService {
     static let shared = TranslationService()
 
-    struct RunResult: Sendable {
+    final class RunResult: Sendable {
         let translatedText: String
         let providerName: String
         let profileID: UUID?
         let usedFallback: Bool
         let elapsedMs: Int
+
+        init(translatedText: String, providerName: String, profileID: UUID?, usedFallback: Bool, elapsedMs: Int) {
+            self.translatedText = translatedText; self.providerName = providerName
+            self.profileID = profileID; self.usedFallback = usedFallback; self.elapsedMs = elapsedMs
+        }
     }
 
     private(set) var settings: TranslationSettingsConfig

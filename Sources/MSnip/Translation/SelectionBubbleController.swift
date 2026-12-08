@@ -164,15 +164,23 @@ final class SelectionBubbleController: NSObject {
                         return
                     }
                 }
-                // 2) AX 不透明应用（Ghostty / Warp / xterm.js 终端 / Electron / PDF）：
-                //    校验窗口未移动缩放后，走瞬态无损 ⌘C 读取并立即还原原剪贴板
+                // 2) AX 不透明应用（Ghostty / Warp / xterm.js 终端 / Electron / PDF）：校验窗口未移动缩放后借剪贴板取词。
+                //    先点应用菜单「拷贝」，不发按键；只有鼠标下是文字元素或已知终端 / 编辑器时才合成 ⌘C。
+                //    远程桌面、虚拟机画面在本机没有文字元素，合成的 ⌘C 会被转发成裸字符 `c`（#27）
                 guard !sawBlocked,
                       SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: start.bundleID),
                       clicks >= 2 || dragDist >= 10,
                       sourceApp(for: start.pid, allowOptionHeld: allowOpt) != nil else { return }
                 let afterFrame = SelectionAXReader.focusedWindowFrame(pid: start.pid)
                 guard !SelectionGestureFilter.didWindowGeometryChange(before: prior.windowFrame, after: afterFrame) else { return }
-                if let grabbed = await SelectionTextGrabber.copySelectionForBubble(waitModifiers: start.optionHeld || allowOpt),
+                let command = await SelectionTextGrabber.planClipboardCommand(
+                    pid: start.pid, bundleID: start.bundleID, commandKey: "C", pointer: point
+                )
+                guard command.plan != .skip, sourceApp(for: start.pid, allowOptionHeld: allowOpt) != nil else { return }
+                let grabbed = await SelectionTextGrabber.copySelectionForBubble(
+                    command: command, waitModifiers: start.optionHeld || allowOpt
+                )
+                if let grabbed,
                    let app = sourceApp(for: start.pid, allowOptionHeld: true),
                    SelectionGestureFilter.isValidBubbleSelection(grabbed) {
                     showBubble(text: grabbed.trimmingCharacters(in: .whitespacesAndNewlines), sourceApp: app, near: anchor)

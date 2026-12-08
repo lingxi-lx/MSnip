@@ -1708,6 +1708,10 @@
 "翻译未完成：%@\n\n点击右上角设置图标可切换免费的 macOS 原生离线翻译或检查 API Key。" = "Translation failed: %@\n\nClick the settings icon at the top right to switch to free macOS offline translation or check your API key.";
 "✓ 已复制译文" = "✓ Copied translation";
 "请先授予「辅助功能」权限以支持一键回填" = "Grant Accessibility permission first to paste back";
+"译文已复制" = "Translation Copied";
+"这里不能自动贴回，请手动粘贴" = "Can't paste back here. Please paste it yourself";
+"读不到选中的文字" = "Can't Read the Selected Text";
+"远程桌面或虚拟机里请先复制，再粘贴到翻译小窗" = "In a remote desktop or virtual machine, copy the text first, then paste it into the translation window";
 "暂无翻译记录" = "No translation history yet";
 "清空翻译历史" = "Clear History";
 "%@ 字" = "%@ char(s)";

@@ -492,6 +492,42 @@ func testTranslationConfigAndModels() {
           && !SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.figma.Desktop")
           && !SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.1password.1password"),
           "悬浮译标无损兜底应放行终端与 Electron，排除访达、画布软件与密码管理器")
+
+    // 11.5) 借剪贴板复制 / 粘贴时只在目标是文字元素时合成按键（#27：远程桌面会把合成的 ⌘C 转发成裸字符 c）
+    let cursorID = "com.todesktop.230313mzl4w4u92"
+    check(SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: cursorID)
+          && SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: "com.netease.uuremote"),
+          "悬浮译标兜底不再按远程软件名单排除，Cursor（包名含 todesk 子串）不能被误伤")
+    check(SelectionGestureFilter.isTextElementRole("AXTextArea")
+          && SelectionGestureFilter.isTextElementRole("AXTextField")
+          && SelectionGestureFilter.isTextElementRole("AXStaticText")
+          && !SelectionGestureFilter.isTextElementRole("AXGroup")
+          && !SelectionGestureFilter.isTextElementRole("AXImage")
+          && !SelectionGestureFilter.isTextElementRole("AXWebArea")
+          && !SelectionGestureFilter.isTextElementRole(nil),
+          "只有文本区、输入框与静态文字算文字元素；画布、图片、整页网页区域不算")
+    check(SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.mitchellh.ghostty", targetRole: nil)
+          && SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: cursorID, targetRole: "AXGroup")
+          && SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.example.Reader", targetRole: "AXStaticText")
+          && !SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.netease.uuremote", targetRole: "AXImage")
+          && !SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.microsoft.rdc.macos", targetRole: "AXGroup")
+          && !SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.google.Chrome", targetRole: "AXGroup")
+          && !SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.example.Unknown", targetRole: nil),
+          "终端 / 编辑器或文字元素才允许合成 ⌘C / ⌘V；远程画面、网页画布与读不到角色时不发")
+    let plan = SelectionGestureFilter.clipboardCommandPlan
+    check(plan(.enabled, false) == .menuPress
+          && plan(.enabled, true) == .menuPressThenKey
+          && plan(.disabled, true) == .skip
+          && plan(.disabled, false) == .skip
+          && plan(.unavailable, true) == .keyOnly
+          && plan(.unavailable, false) == .skip,
+          "菜单项置灰即放弃；能点菜单先点菜单；没有菜单项时只有允许合成按键才发")
+    // 端到端场景：UU 远程没有「拷贝」菜单、鼠标下是图片 → 放弃；远程桌面有「拷贝」菜单 → 只点菜单不发按键；Ghostty 没有 ⌘C 菜单项 → 发按键
+    check(plan(.unavailable, SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.netease.uuremote", targetRole: "AXImage")) == .skip
+          && plan(.enabled, SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.microsoft.rdc.macos", targetRole: "AXGroup")) == .menuPress
+          && plan(.unavailable, SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: "com.mitchellh.ghostty", targetRole: "AXTextArea")) == .keyOnly,
+          "远程桌面里不合成按键，GPU 终端仍保留 ⌘C 兜底")
+
     let w0 = CGRect(x: 100, y: 100, width: 800, height: 600)
     check(!SelectionGestureFilter.didWindowGeometryChange(before: w0, after: CGRect(x: 101, y: 100, width: 800, height: 600))
           && SelectionGestureFilter.didWindowGeometryChange(before: w0, after: CGRect(x: 120, y: 100, width: 800, height: 600))

@@ -7,8 +7,9 @@ import MSnipCore
 
 /// 划词取词与译文回填引擎：
 /// - 第一层：零剪贴板污染的辅助功能 API（`kAXSelectedTextAttribute` 与参数化选区范围）直接读取选中文本；
-/// - 第二层：针对不完整暴露 AX 选区的浏览器 / Electron / PDF，暂存剪贴板后发送带内部标记的 `⌘C` 并无损还原原剪贴板
+/// - 第二层：针对不完整暴露 AX 选区的浏览器 / Electron / PDF，暂存剪贴板后点应用菜单「拷贝」并无损还原原剪贴板
 ///   （若剪贴板正归 `SmartClipboardProjectionManager` 延迟截图所有，直接走借用重挂通道，不触发整图 PNG 编码）；
+///   只有目标是文字元素或已知终端 / 编辑器时才改发带内部标记的 `⌘C` / `⌘V`：远程桌面、虚拟机会把合成按键转发成裸字符（#27）；
 /// - 安全护栏：跳过密码输入框（`AXSecureTextField`）及密码管理器进程，日志只记方式与状态，绝不记录文本内容。
 @MainActor
 enum SelectionTextGrabber {
@@ -16,6 +17,8 @@ enum SelectionTextGrabber {
         let text: String?
         let sourceApp: NSRunningApplication?
         let needsAccessibilityHint: Bool
+        /// 读不到选区，且目标不是文字元素（远程桌面、虚拟机画面），没有发 `⌘C`
+        var copyBlocked = false
     }
 
     private struct PasteboardItemSnapshot {
@@ -69,16 +72,46 @@ enum SelectionTextGrabber {
             break
         }
 
-        // 等待 AX 的期间用户可能已切换应用，⌘C 只能发给本次请求的前台应用。
-        guard currentExternalFrontmostApp()?.processIdentifier == frontApp.processIdentifier else {
+        // 快捷键取词按键盘焦点判断：焦点不是文字元素（远程桌面、虚拟机画面）时不发 ⌘C，否则远端会被打出 `c` 替换掉选中的文字
+        let pid = frontApp.processIdentifier
+        let command = await planClipboardCommand(pid: pid, bundleID: frontApp.bundleIdentifier, commandKey: "C", pointer: nil)
+        // 等待 AX 的期间用户可能已切换应用，复制只能发给本次请求的前台应用。
+        guard currentExternalFrontmostApp()?.processIdentifier == pid else {
             return GrabResult(text: nil, sourceApp: nil, needsAccessibilityHint: false)
         }
-        let copied = await copyViaControlledCommand(selectAllFirst: false, waitModifiers: false)
+        if command.plan == .skip {
+            let blocked = command.menu != .disabled
+            if blocked { MSnipLog.info(.translation, "Selection grab skipped synthetic ⌘C: focus is not a text element") }
+            return GrabResult(text: nil, sourceApp: frontApp, needsAccessibilityHint: false, copyBlocked: blocked)
+        }
+        let copied = await copyViaControlledCommand(
+            selectAllFirst: false, waitModifiers: false,
+            menuItem: command.menuItem, allowKeystroke: command.plan != .menuPress
+        )
         releaseOnReturn = !copied.watchingLateCopy
         return GrabResult(text: copied.text, sourceApp: frontApp, needsAccessibilityHint: false)
     }
 
-    /// 将译文回填到呼出前的前台应用选区/光标处（写入剪贴板 → 激活原应用 → 发送带标记 `⌘V`）
+    struct ClipboardCommand {
+        let plan: SelectionGestureFilter.ClipboardCommandPlan
+        let menu: SelectionGestureFilter.MenuCommandAvailability
+        let menuItem: AXUIElement?
+    }
+
+    /// 在非主执行器上查找 `⌘<commandKey>` 菜单项，并读取目标元素的角色（`pointer` 为空时取键盘焦点），决定点菜单、发按键还是放弃
+    static func planClipboardCommand(pid: pid_t, bundleID: String?, commandKey: String, pointer: CGPoint?) async -> ClipboardCommand {
+        let (probe, role) = await Task.detached(priority: .userInitiated) { () -> (SelectionAXReader.MenuItemProbe, String?) in
+            let probe = SelectionAXReader.probeMenuItem(pid: pid, commandKey: commandKey)
+            let role = if let pointer { SelectionAXReader.elementRole(pid: pid, at: pointer) } else { SelectionAXReader.focusedElementRole(pid: pid) }
+            return (probe, role)
+        }.value
+        let allowsKeystroke = SelectionGestureFilter.allowsSyntheticCommandKey(bundleID: bundleID, targetRole: role)
+        let plan = SelectionGestureFilter.clipboardCommandPlan(menu: probe.availability, allowsKeystroke: allowsKeystroke)
+        return ClipboardCommand(plan: plan, menu: probe.availability, menuItem: probe.item)
+    }
+
+    /// 将译文回填到呼出前的前台应用选区/光标处：写入剪贴板 → 激活原应用 → 点它的「粘贴」菜单项；
+    /// 没有菜单项时只对文字元素或终端 / 编辑器发带标记的 `⌘V`，其余情况（远程桌面、虚拟机）提示用户手动粘贴
     @discardableResult
     static func pasteBack(text: String, to targetApp: NSRunningApplication?, onCompleted: (() -> Void)? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,10 +121,29 @@ enum SelectionTextGrabber {
         ClipboardAndSave.copyText(text)
         app.activate(options: [])
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
-            EditorPasteMonitor.postSyntheticCommandV()
-            onCompleted?()
+            Task { @MainActor in
+                let command = await planClipboardCommand(
+                    pid: app.processIdentifier, bundleID: app.bundleIdentifier, commandKey: "V", pointer: nil
+                )
+                switch command.plan {
+                case .menuPress, .menuPressThenKey:
+                    // 点菜单无法从剪贴板确认是否贴上；超时也可能已经贴上，所以不再补发 ⌘V，以免贴两遍
+                    if let item = command.menuItem, SelectionAXReader.pressMenuItem(item) { break }
+                    showManualPasteHint()
+                case .keyOnly:
+                    EditorPasteMonitor.postSyntheticCommandV()
+                case .skip:
+                    MSnipLog.info(.translation, "Paste back skipped synthetic ⌘V: no paste menu item and focus is not a text element")
+                    showManualPasteHint()
+                }
+                onCompleted?()
+            }
         }
         return true
+    }
+
+    private static func showManualPasteHint() {
+        ToastHUD.show(message: L("译文已复制"), subtitle: L("这里不能自动贴回，请手动粘贴"))
     }
 
     // MARK: - Tier 2: Controlled ⌘C Fallback & Lossless Pasteboard Restore
@@ -104,34 +156,55 @@ enum SelectionTextGrabber {
         return copied.text
     }
 
-    /// 供悬浮译标在 AX 不透明应用（如 Ghostty / Warp / xterm.js 终端 / Electron）中使用的紧凑无损取词
-    static func copySelectionForBubble(waitModifiers: Bool) async -> String? {
-        guard reserve() else { return nil }
+    /// 供悬浮译标在 AX 不透明应用中使用的紧凑无损取词（执行方式由 `planClipboardCommand` 按菜单项与鼠标下的元素决定）
+    static func copySelectionForBubble(command: ClipboardCommand, waitModifiers: Bool) async -> String? {
+        guard command.plan != .skip, reserve() else { return nil }
         let copied = await copyViaControlledCommand(
             selectAllFirst: false, waitModifiers: waitModifiers,
-            waitSeconds: 0.16, lateWatchSeconds: 0.35
+            waitSeconds: 0.16, lateWatchSeconds: 0.35,
+            menuItem: command.menuItem, allowKeystroke: command.plan != .menuPress
         )
         if !copied.watchingLateCopy { isBusy = false }
         return copied.text
     }
 
-    /// 统一受控复制通道（划词兜底、悬浮译标与原地替换共用，消除重复异步状态机）；`watchingLateCopy` 为真时由迟到观察任务还原剪贴板并释放 `isBusy`
+    /// 统一受控复制通道（划词兜底、悬浮译标与原地替换共用，消除重复异步状态机）；`watchingLateCopy` 为真时由迟到观察任务还原剪贴板并释放 `isBusy`。
+    /// 给了 `menuItem` 时先点菜单项；`allowKeystroke` 为假时不发任何按键
     private static func copyViaControlledCommand(
         selectAllFirst: Bool,
         waitModifiers: Bool,
         waitSeconds: Double = copyWaitSeconds,
-        lateWatchSeconds: Double = lateCopyWatchSeconds
+        lateWatchSeconds: Double = lateCopyWatchSeconds,
+        menuItem: AXUIElement? = nil,
+        allowKeystroke: Bool = true
     ) async -> (text: String?, watchingLateCopy: Bool) {
         let pb = NSPasteboard.general
         let ownedByMSnip = SmartClipboardProjectionManager.shared.beginTransientPasteboardBorrow()
         let snapshot: [PasteboardItemSnapshot]? = ownedByMSnip ? nil : snapshotPasteboard(pb)
-        // 剪贴板太大存不下快照（如 30MB 的图）就不发 ⌘C：复制后无法还原，用户的图会丢
+        // 剪贴板太大存不下快照（如 30MB 的图）就不复制：复制后无法还原，用户的图会丢
         if !ownedByMSnip && snapshot == nil {
             SmartClipboardProjectionManager.shared.endTransientPasteboardBorrow(restoreOwnedProjection: false)
             MSnipLog.info(.translation, "Selection grab skipped ⌘C fallback: clipboard too large to restore")
             return (nil, false)
         }
         let beforeCount = pb.changeCount
+        if let menuItem, !selectAllFirst {
+            // 菜单项超时也可能已经执行，所以不看返回值，只看剪贴板有没有变化
+            SelectionAXReader.pressMenuItem(menuItem)
+            let menuWait = allowKeystroke ? min(0.12, waitSeconds) : waitSeconds
+            if await waitForChange(of: pb, from: beforeCount, seconds: menuWait) {
+                return (finishCopy(pb, owned: ownedByMSnip, snapshot: snapshot), false)
+            }
+        }
+        guard allowKeystroke else {
+            // 慢的应用可能在超时后才写入：继续观察一会儿，写入了就还原
+            Task { @MainActor in
+                let late = await waitForChange(of: pb, from: beforeCount, seconds: lateWatchSeconds)
+                finishBorrow(pb, owned: ownedByMSnip, snapshot: snapshot, changed: late)
+                isBusy = false
+            }
+            return (nil, true)
+        }
         if waitModifiers { await waitForPhysicalModifiersRelease() }
         if selectAllFirst {
             postSyntheticCommandKey(kVK_ANSI_A)
@@ -140,11 +213,7 @@ enum SelectionTextGrabber {
         postSyntheticCommandKey(kVK_ANSI_C)
 
         if await waitForChange(of: pb, from: beforeCount, seconds: waitSeconds) {
-            let grabbed = pb.string(forType: .string).flatMap { s in
-                s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : s
-            }
-            finishBorrow(pb, owned: ownedByMSnip, snapshot: snapshot, changed: true)
-            return (grabbed, false)
+            return (finishCopy(pb, owned: ownedByMSnip, snapshot: snapshot), false)
         }
         // 慢的应用（Electron / Java）可能在超时后才写入：继续观察一会儿，写入了就还原，不让它覆盖用户的剪贴板
         Task { @MainActor in
@@ -154,6 +223,15 @@ enum SelectionTextGrabber {
             isBusy = false
         }
         return (nil, true)
+    }
+
+    /// 读出刚复制到剪贴板的文字，并还原用户原来的剪贴板
+    private static func finishCopy(_ pb: NSPasteboard, owned: Bool, snapshot: [PasteboardItemSnapshot]?) -> String? {
+        let grabbed = pb.string(forType: .string).flatMap { s in
+            s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : s
+        }
+        finishBorrow(pb, owned: owned, snapshot: snapshot, changed: true)
+        return grabbed
     }
 
     private static func waitForChange(of pb: NSPasteboard, from count: Int, seconds: Double) async -> Bool {

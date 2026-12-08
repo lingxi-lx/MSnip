@@ -373,7 +373,7 @@ Everyday use and restarts keep your permissions. If you rebuild from source ofte
 
 1. Allow MSnip in macOS **System Settings › Privacy & Security › Accessibility**, then turn on **Show floating button on text selection** in **MSnip Settings › OCR & Translate**. [Settings screenshot](docs/msnip-settings-ocr-en.png)
 2. Drag across some text or double-click a word, then release the mouse. Try the gesture in TextEdit first, then on a webpage. [TextEdit recording](docs/showcase/selection-translate-en.webp) · [Chrome recording (Chinese UI)](docs/showcase/selection-translate-browser.webp)
-3. The button reads the selection through Accessibility and leaves the clipboard alone. Some apps allow copying but don’t expose their selection to Accessibility. With the text still selected, press `⌥X` to let MSnip briefly copy it and restore the clipboard if needed. MSnip skips password fields and password managers. For an image or scanned page, press `⌥D` and select the area to translate.
+3. The button reads the selection through Accessibility and leaves the clipboard alone. Some apps allow copying but don’t expose their selection to Accessibility. With the text still selected, press `⌥X` to let MSnip briefly copy it and restore the clipboard if needed. In a remote desktop or virtual machine, MSnip doesn’t simulate keystrokes; copy the text there first, then paste it into the translation window. MSnip skips password fields and password managers. For an image or scanned page, press `⌥D` and select the area to translate.
 
 </details>
 

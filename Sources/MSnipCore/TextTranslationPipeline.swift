@@ -463,6 +463,27 @@ public enum SelectionGestureFilter {
     AXCloseButton AXMinimizeButton AXZoomButton AXFullScreenButton AXIncrementor AXColorWell AXDockItem
     """.wordSet
 
+    /// 应用菜单里标准命令（「拷贝」`⌘C`、「粘贴」`⌘V`）的状态：可用、置灰（没有可复制的选区 / 此处不能粘贴）或找不到
+    public enum MenuCommandAvailability: Equatable, Sendable {
+        case enabled
+        case disabled
+        case unavailable
+    }
+
+    /// 读不到 AX 选区、要借剪贴板复制或粘贴时的执行方式
+    public enum ClipboardCommandPlan: Equatable, Sendable {
+        case skip
+        /// 只点菜单项，不发任何按键
+        case menuPress
+        /// 先点菜单项，剪贴板没变化再合成按键
+        case menuPressThenKey
+        /// 找不到标准菜单项，直接合成按键
+        case keyOnly
+    }
+
+    /// 文字类 AX 角色：鼠标或焦点落在这些元素上，说明目标在本机确实是能选中的文字
+    private static let textElementRoles: Set<String> = "AXTextArea AXTextField AXStaticText".wordSet
+
     /// 不参与无损复制兜底的纯文件管理/画布/系统控制类应用（仍保留纯 AX 划词，杜绝拖文件或画布误触 `⌘C`）
     private static let clipboardFallbackExcludedBundleIDs: Set<String> = """
     com.apple.finder com.apple.systempreferences com.apple.dock com.apple.launchpad.launcher \
@@ -481,13 +502,35 @@ public enum SelectionGestureFilter {
         ClipboardTerminalAdapter.isTerminalBundleID(bundleID) || ClipboardTerminalAdapter.isEditorBundleID(bundleID)
     }
 
-    /// 判定 AX 返回 `.unavailable` 时是否允许启用无损 `⌘C` 兜底取词（覆盖终端、IDE、浏览器、Electron、PDF，排除访达与画布类应用）
+    /// 判定 AX 返回 `.unavailable` 时是否允许启用悬浮译标的剪贴板兜底（排除敏感应用、访达与画布类应用）
     public static func allowsClipboardBubbleFallback(forBundleID bundleID: String?) -> Bool {
         guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return false }
         let lower = raw.lowercased()
         if TextTranslationPipeline.isSensitiveBundleID(lower) { return false }
         if clipboardFallbackExcludedBundleIDs.contains(lower) { return false }
         return true
+    }
+
+    public static func isTextElementRole(_ role: String?) -> Bool {
+        guard let role else { return false }
+        return textElementRoles.contains(role)
+    }
+
+    /// 能否向前台应用合成 `⌘C` / `⌘V`。合成按键只给字母键带上 ⌘ 标记、不真正按下 ⌘ 键，远程桌面、虚拟机与串流客户端
+    /// 按物理修饰键转发，远端会收到裸字符 `c` / `v`（#27）。这些客户端显示的是远端画面的像素，本地没有文字元素，
+    /// 所以只在目标是文字元素、或是已知终端 / 编辑器（GPU 终端不一定暴露文字元素）时才发，不依赖远程软件名单
+    public static func allowsSyntheticCommandKey(bundleID: String?, targetRole: String?) -> Bool {
+        if ClipboardTerminalAdapter.isTerminalBundleID(bundleID) || ClipboardTerminalAdapter.isEditorBundleID(bundleID) { return true }
+        return isTextElementRole(targetRole)
+    }
+
+    /// 菜单项置灰说明没有选区或此处不能粘贴，直接放弃；能点菜单就先点菜单，不发按键；找不到菜单项时，只有允许合成按键才发
+    public static func clipboardCommandPlan(menu: MenuCommandAvailability, allowsKeystroke: Bool) -> ClipboardCommandPlan {
+        switch menu {
+        case .disabled:    return .skip
+        case .enabled:     return allowsKeystroke ? .menuPressThenKey : .menuPress
+        case .unavailable: return allowsKeystroke ? .keyOnly : .skip
+        }
     }
 
     /// 判定拖选期间前台窗口是否发生了移动或缩放（用于过滤拖标题栏 / 调窗边 / 拉分栏）

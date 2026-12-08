@@ -416,6 +416,9 @@ extension AppController {
                 needsAccessibilityHint: grab.needsAccessibilityHint,
                 anchorPoint: anchorPoint
             )
+            if grab.copyBlocked {
+                ToastHUD.show(message: L("读不到选中的文字"), subtitle: L("远程桌面或虚拟机里请先复制，再粘贴到翻译小窗"))
+            }
         }
     }
 

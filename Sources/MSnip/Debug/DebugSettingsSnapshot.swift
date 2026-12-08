@@ -271,10 +271,18 @@ enum DebugSettingsSnapshot {
             sidePills.hasCorner = true; sidePills.hasWatermark = true
             writePNG(sidePills, named: "\(suffix)-bar-side-pills\(modeSuffix)", to: dir, background: bg)
 
+            let cornerBar = OverlayCornerSliderView()
+            cornerBar.appearance = app
+            cornerBar.ratio = 1.0
+            writePNG(cornerBar, named: "\(suffix)-bar-corner-slider-max\(modeSuffix)", to: dir, background: bg)
+
             let wmPanel = OverlayWatermarkPanelView()
             wmPanel.appearance = app
-            wmPanel.activeStyle = .tiled; wmPanel.includeDate = true; wmPanel.textValue = "@msnip"; wmPanel.sizeScaleValue = 1.25
+            wmPanel.activeStyle = .tiled; wmPanel.includeDate = true; wmPanel.textValue = "@msnip"
+            wmPanel.sizeScaleValue = CaptureWatermarkConfig.sizeScale(forLevel: 100); wmPanel.opacityValue = 1.0
             writePNG(wmPanel, named: "\(suffix)-bar-watermark-panel\(modeSuffix)", to: dir, background: bg)
+            wmPanel.sizeScaleValue = CaptureWatermarkConfig.sizeScale(forLevel: 1); wmPanel.opacityValue = CaptureWatermarkConfig.minOpacity
+            writePNG(wmPanel, named: "\(suffix)-bar-watermark-panel-min\(modeSuffix)", to: dir, background: bg)
 
             let qrBar = OverlayQRBannerView()
             qrBar.appearance = app

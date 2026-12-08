@@ -286,6 +286,7 @@ extension OverlayView {
     /// 布局选区右侧快捷水印面板与每个二维码正上方居中的独立微胶囊
     func repositionWatermarkAndQRPanels(sel: CGRect, safeTop: CGFloat, safeBottom: CGFloat) {
         if activeSideSlider == .watermark {
+            let wasWatermarkHidden = watermarkPanel.isHidden
             watermarkPanel.activeStyle = activeWatermarkStyle
             watermarkPanel.textValue = watermarkConfig.text
             watermarkPanel.opacityValue = watermarkConfig.opacity
@@ -301,6 +302,7 @@ extension OverlayView {
             let slotCenterY = sidePills.frame.minY + OverlaySidePillsView.slotCenterY(1)
             let wy = min(max(safeTop, slotCenterY - wSz.height * 0.5), safeBottom - wSz.height)
             watermarkPanel.setFrameOrigin(NSPoint(x: round(wx), y: round(wy)))
+            if wasWatermarkHidden { MSnipUITheme.animateFloatingReveal(watermarkPanel, dy: 2.0) }
         } else {
             watermarkPanel.isHidden = true
         }
@@ -347,8 +349,10 @@ extension OverlayView {
         )
         for (slot, idx) in visibleIndices.enumerated() {
             let banner = qrBanners[idx]
+            let wasBannerHidden = banner.isHidden
             banner.isHidden = false
             banner.setFrameOrigin(origins[slot])
+            if wasBannerHidden { MSnipUITheme.animateFloatingReveal(banner, dy: 3.0) }
         }
     }
 

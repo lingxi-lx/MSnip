@@ -290,9 +290,9 @@ final class OverlayCornerSliderView: NSView {
     private var hoveredTrack = false { didSet { needsDisplay = true } }
 
     override var isFlipped: Bool { true }
-    static let barSize = NSSize(width: 178, height: 32)
-    private let trackMinX: CGFloat = 13
-    private let trackMaxX: CGFloat = 113
+    static let barSize = NSSize(width: 188, height: 32)
+    private let trackMinX: CGFloat = 14
+    private let trackMaxX: CGFloat = 108
 
     init() {
         super.init(frame: NSRect(origin: .zero, size: Self.barSize))
@@ -427,7 +427,7 @@ final class OverlayCornerSliderView: NSView {
         }
 
         // 3) 白色立体圆形滑块手柄
-        let thumbR: CGFloat = (isDraggingThumb || hoveredTrack) ? 7.5 : 6.5
+        let thumbR: CGFloat = (isDraggingThumb || hoveredTrack) ? 6.8 : 5.8
         let thumbX = trackMinX + fillW
         let thumbRect = CGRect(x: thumbX - thumbR, y: cy - thumbR, width: thumbR * 2, height: thumbR * 2)
         ctx.saveGState()
@@ -437,17 +437,19 @@ final class OverlayCornerSliderView: NSView {
         ctx.restoreGState()
 
         ctx.setStrokeColor(MSnipUITheme.accent.cgColor)
-        ctx.setLineWidth(2.0)
+        ctx.setLineWidth(1.8)
         ctx.strokeEllipse(in: thumbRect.insetBy(dx: 0.5, dy: 0.5))
 
-        // 4) 百分比数字读数
+        // 4) 百分比数字读数（右对齐并与 100% 滑块最右端保持充裕净空，绝不遮挡数字）
         let pct = Int((ratio * 100).rounded())
-        let pctFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        let pctFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .semibold)
+        let labelX = round(trackMaxX + 14)
         GeekTheme.drawText(
             "\(pct)%",
-            in: CGRect(x: round(trackMaxX + 7), y: 0, width: max(30, resetRect.minX - trackMaxX - 9), height: bounds.height),
+            in: CGRect(x: labelX, y: 0, width: max(32, resetRect.minX - labelX - 4), height: bounds.height),
             font: pctFont,
-            color: pct > 0 ? MSnipUITheme.accent : MSnipUITheme.inkSecondary
+            color: pct > 0 ? MSnipUITheme.accent : MSnipUITheme.inkSecondary,
+            align: .right
         )
 
         // 5) 右端一键归零微按钮
@@ -505,7 +507,9 @@ extension OverlayView {
                 if optHeld {
                     self.watermarkConfig.opacity = CaptureWatermarkConfig.clampedOpacity(self.watermarkConfig.opacity + delta)
                 } else {
-                    self.watermarkConfig.sizeScale = CaptureWatermarkConfig.clampedSizeScale(self.watermarkConfig.sizeScale + delta * 2.0)
+                    let rawStep = Int((delta * 60).rounded())
+                    let step = rawStep != 0 ? rawStep : (delta > 0 ? 1 : -1)
+                    self.watermarkConfig.sizeLevel = CaptureWatermarkConfig.clampedSizeLevel(self.watermarkConfig.sizeLevel + step)
                 }
                 self.onWatermarkConfigChanged?(self.watermarkConfig)
                 self.updateToolbarLayout()

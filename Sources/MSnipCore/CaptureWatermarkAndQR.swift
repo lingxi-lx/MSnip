@@ -13,9 +13,19 @@ public struct CaptureWatermarkConfig: Codable, Equatable, Sendable {
     public static let maxOpacity: CGFloat = 1.0
     public static let defaultOpacity: CGFloat = 0.78
 
-    public static let minSizeScale: CGFloat = 0.5
-    public static let maxSizeScale: CGFloat = 2.2
+    public static let minSizeScale: CGFloat = 0.32
+    public static let maxSizeScale: CGFloat = 5.8
     public static let defaultSizeScale: CGFloat = 1.0
+
+    public static let minSizeLevel: Int = 1
+    public static let maxSizeLevel: Int = 100
+    public static let defaultSizeLevel: Int = 40
+
+    /// 1–100 整数档位（感知对数映射：1 → 0.32×，40 → ~1.0×，100 → 5.8×，比值约 18×）
+    public var sizeLevel: Int {
+        get { Self.sizeLevel(forScale: sizeScale) }
+        set { sizeScale = Self.sizeScale(forLevel: newValue) }
+    }
 
     public init(
         preferredStyle: CollageWatermarkStyle = .corner,
@@ -47,6 +57,31 @@ public struct CaptureWatermarkConfig: Codable, Equatable, Sendable {
 
     public static func clampedSizeScale(_ raw: CGFloat) -> CGFloat {
         min(maxSizeScale, max(minSizeScale, raw))
+    }
+
+    public static func clampedSizeLevel(_ raw: Int) -> Int {
+        min(maxSizeLevel, max(minSizeLevel, raw))
+    }
+
+    /// 1–100 档位 → 实际字号倍率（指数曲线保证小字精细、大字跨度充足，且 1...100 逐档可逆）
+    public static func sizeScale(forLevel level: Int) -> CGFloat {
+        let clamped = clampedSizeLevel(level)
+        if clamped == minSizeLevel { return minSizeScale }
+        if clamped == maxSizeLevel { return maxSizeScale }
+        if clamped == defaultSizeLevel { return defaultSizeScale }
+        let t = Double(clamped - minSizeLevel) / Double(maxSizeLevel - minSizeLevel)
+        let ratio = Double(maxSizeScale / minSizeScale)
+        return clampedSizeScale(CGFloat(Double(minSizeScale) * pow(ratio, t)))
+    }
+
+    /// 实际字号倍率 → 1–100 档位
+    public static func sizeLevel(forScale scale: CGFloat) -> Int {
+        let s = Double(clampedSizeScale(scale))
+        let minS = Double(minSizeScale)
+        let maxS = Double(maxSizeScale)
+        let t = log(s / minS) / log(maxS / minS)
+        let raw = Int((t * Double(maxSizeLevel - minSizeLevel)).rounded()) + minSizeLevel
+        return clampedSizeLevel(raw)
     }
 
     /// 供水印渲染使用的最终文本：去首尾空白，空文案回落为 `MSnip`，开启「附加日期」时自动拼 ` · yyyy-MM-dd`

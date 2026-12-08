@@ -376,10 +376,13 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
 
     private func displayTab(_ tab: SettingsTab) {
         guard let root = window?.contentView else { return }
-        if tab != activeTab { loadedPages[activeTab]?.isHidden = true }
+        let prevTab = activeTab
+        let isChangingTab = (tab != prevTab)
+        if isChangingTab { loadedPages[prevTab]?.isHidden = true }
         activeTab = tab
         tabSegment.selectedIndex = tab.rawValue
-        loadPage(tab, in: root).isHidden = false
+        let nextPage = loadPage(tab, in: root)
+        nextPage.isHidden = false
         switch tab {
         case .general: refreshGeneralPageUI()
         case .shortcuts: _ = rescanHotKeyConflicts()
@@ -391,6 +394,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
             loadSelectedProfileIntoForm()
         }
         refreshPermissionsRows()
+        if isChangingTab, window?.isVisible == true {
+            let dir: CGFloat = tab.rawValue > prevTab.rawValue ? 1.0 : -1.0
+            MSnipUITheme.animateTabPageEntrance(nextPage, fromDirection: dir)
+        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { draft.profiles.count }

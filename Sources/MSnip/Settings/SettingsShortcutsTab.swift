@@ -179,6 +179,7 @@ extension TranslationSettingsWindow {
     func switchShortcutSubMode(_ idx: Int, forceRescan: Bool = true) {
         HotKeyConflictPopover.shared.closeIfShown()
         cancelInlineHotKeyRecording(restoreHotKeys: true)
+        let prevIdx = shortcutSubMode
         shortcutSubMode = idx
         shortcutModeSegment.selectedIndex = idx
         globalShortcutsBox.isHidden = (idx != 0)
@@ -188,6 +189,10 @@ extension TranslationSettingsWindow {
         syncShortcutsResizeMetrics()
         if idx == 0 && forceRescan { _ = rescanHotKeyConflicts() }
         refreshShortcutsPageUI()
+        if prevIdx != idx, window?.isVisible == true,
+           let target = (idx == 0) ? globalShortcutsBox : canvasShortcutsBox {
+            MSnipUITheme.animateTabPageEntrance(target, fromDirection: idx > prevIdx ? 1.0 : -1.0)
+        }
     }
 
     private func resetCurrentShortcutSubMode() {

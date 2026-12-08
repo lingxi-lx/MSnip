@@ -454,18 +454,30 @@ public enum CollageOverlaysRenderer {
         let text = trimmed.isEmpty ? "MSnip" : trimmed
         let ref = min(canvasRect.width, canvasRect.height)
         let alphaScale = min(1.0, max(0.10, opacity))
-        let scaleMul = min(2.2, max(0.5, sizeScale))
+        let scaleMul = CaptureWatermarkConfig.clampedSizeScale(sizeScale)
 
         switch style {
         case .none: return
         case .corner:
-            let fontSize = min(48, max(8, round(ref * 0.030 * scaleMul)))
-            let line = makeCTLine(text, fontSize: fontSize, bold: true, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92 * alphaScale))
-            var asc: CGFloat = 0, desc: CGFloat = 0, lead: CGFloat = 0
-            let tw = CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead))
-            let padX = max(8, round(fontSize * 0.6))
-            let pillH = max(18, round(asc + desc + fontSize * 0.52)), pillW = round(tw + padX * 2)
+            let maxCornerFont = max(84, min(220, round(ref * 0.24)))
+            var fontSize = min(maxCornerFont, max(6, round(ref * 0.030 * scaleMul)))
             let margin = max(10, round(ref * 0.028))
+            let maxPillW = max(36, canvasRect.width - margin * 2)
+            let makeCornerLine: (CGFloat) -> (CTLine, CGFloat, CGFloat, CGFloat) = { sz in
+                let l = makeCTLine(text, fontSize: sz, bold: true, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92 * alphaScale))
+                var a: CGFloat = 0, d: CGFloat = 0, ld: CGFloat = 0
+                let w = CGFloat(CTLineGetTypographicBounds(l, &a, &d, &ld))
+                return (l, w, a, d)
+            }
+            var (line, tw, asc, desc) = makeCornerLine(fontSize)
+            var padX = max(6, round(fontSize * 0.56))
+            if tw + padX * 2 > maxPillW, tw > 1 {
+                let fitRatio = max(0.25, (maxPillW - 12) / (tw + padX * 2))
+                fontSize = max(6, floor(fontSize * fitRatio))
+                (line, tw, asc, desc) = makeCornerLine(fontSize)
+                padX = max(6, round(fontSize * 0.56))
+            }
+            let pillH = max(14, round(asc + desc + fontSize * 0.50)), pillW = min(maxPillW, round(tw + padX * 2))
             let pill = CGRect(x: canvasRect.maxX - margin - pillW, y: canvasRect.minY + margin, width: pillW, height: pillH)
             let path = CGPath(roundedRect: pill, cornerWidth: pillH * 0.48, cornerHeight: pillH * 0.48, transform: nil)
             ctx.saveGState()
@@ -479,14 +491,15 @@ public enum CollageOverlaysRenderer {
             ctx.restoreGState()
 
         case .tiled:
-            let fontSize = min(64, max(9, round(ref * 0.042 * scaleMul)))
+            let maxTiledFont = max(120, min(280, round(ref * 0.34)))
+            let fontSize = min(maxTiledFont, max(7, round(ref * 0.042 * scaleMul)))
             let fg = isDarkBg
                 ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.24 * alphaScale)
                 : CGColor(srgbRed: 0.10, green: 0.12, blue: 0.18, alpha: 0.20 * alphaScale)
             let line = makeCTLine(text, fontSize: fontSize, bold: true, color: fg)
             var asc: CGFloat = 0, desc: CGFloat = 0, lead: CGFloat = 0
-            let tw = max(32, CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead)))
-            let stepX = max(tw + fontSize * 3.0, fontSize * 7.5), stepY = max(fontSize * 4.4, 72)
+            let tw = max(24, CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead)))
+            let stepX = max(tw + fontSize * 2.4, fontSize * 6.0), stepY = max(fontSize * 3.8, 32)
             let diag = hypot(canvasRect.width, canvasRect.height)
             ctx.saveGState()
             ctx.clip(to: canvasRect)

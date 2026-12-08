@@ -322,7 +322,7 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
     var onIncludeDateChanged: ((Bool) -> Void)?
     var onRequestClose: (() -> Void)?
 
-    static let panelSize = NSSize(width: 208, height: 98)
+    static let panelSize = NSSize(width: 218, height: 98)
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
@@ -331,15 +331,17 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
     private let textField = NSTextField()
     private var modeRects: [(CollageWatermarkStyle, CGRect, String)] = []
     private var dateRect: CGRect = .zero
+    private var inputWellRect: CGRect = .zero
     private var sizeSliderHitRect: CGRect = .zero
     private var opacitySliderHitRect: CGRect = .zero
-    private let trackMinX: CGFloat = 25
+    private let trackMinX: CGFloat = 31
     private let trackMaxX: CGFloat = 158
 
     private var hoveredMode: CollageWatermarkStyle?
     private var hoveredDate = false
     private var hoveredSlider: SliderKind?
     private var draggingSlider: SliderKind?
+    private var sizeScrollRemainder: CGFloat = 0
 
     var isEditingInput: Bool {
         guard !isHidden, let win = window, let fr = win.firstResponder as? NSView else { return false }
@@ -366,33 +368,55 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
         let segY: CGFloat = 6
         let segH: CGFloat = 20
         modeRects = [
-            (.none,   CGRect(x: 7, y: segY, width: 34, height: segH), L("关")),
-            (.corner, CGRect(x: 43, y: segY, width: 48, height: segH), L("角标")),
-            (.tiled,  CGRect(x: 93, y: segY, width: 48, height: segH), L("平铺"))
+            (.none,   CGRect(x: 7,   y: segY, width: 35, height: segH), L("关")),
+            (.corner, CGRect(x: 44,  y: segY, width: 51, height: segH), L("角标")),
+            (.tiled,  CGRect(x: 97,  y: segY, width: 51, height: segH), L("平铺"))
         ]
-        dateRect = CGRect(x: 147, y: segY, width: 54, height: segH)
-        sizeSliderHitRect = CGRect(x: 6, y: 56, width: 158, height: 18)
-        opacitySliderHitRect = CGRect(x: 6, y: 76, width: 158, height: 18)
+        dateRect = CGRect(x: 155, y: segY, width: 56, height: segH)
+        inputWellRect = CGRect(x: 7, y: 31, width: Self.panelSize.width - 14, height: 22)
+        sizeSliderHitRect = CGRect(x: 6, y: 56, width: 162, height: 18)
+        opacitySliderHitRect = CGRect(x: 6, y: 76, width: 162, height: 18)
     }
 
     private func setupTextField() {
-        textField.frame = NSRect(x: 7, y: 31, width: Self.panelSize.width - 14, height: 22)
-        textField.isBordered = true
-        textField.isBezeled = true
-        textField.bezelStyle = .roundedBezel
+        // 无框透明输入控件嵌入自绘圆角凹槽中，消除暗黑模式下系统默认 NSTextField 浅灰生硬方框的割裂感
+        textField.frame = NSRect(x: inputWellRect.minX + 7, y: inputWellRect.minY + 3.5, width: inputWellRect.width - 14, height: 15)
+        textField.isBordered = false
+        textField.isBezeled = false
+        textField.drawsBackground = false
+        textField.backgroundColor = .clear
         textField.focusRingType = .none
         textField.font = .systemFont(ofSize: 11.5)
-        textField.placeholderString = L("输入水印文字（默认 MSnip）")
+        textField.textColor = MSnipUITheme.inkPrimary
         textField.maximumNumberOfLines = 1
         textField.usesSingleLineMode = true
         textField.cell?.isScrollable = true
         textField.delegate = self
+        refreshInputPlaceholderStyle()
         addSubview(textField)
+    }
+
+    private func refreshInputPlaceholderStyle() {
+        textField.textColor = MSnipUITheme.inkPrimary
+        textField.placeholderAttributedString = NSAttributedString(
+            string: L("输入水印文字（默认 MSnip）"),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5),
+                .foregroundColor: MSnipUITheme.inkMuted
+            ]
+        )
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshInputPlaceholderStyle()
+        needsDisplay = true
     }
 
     func endTextEditingIfNeeded() {
         if isEditingInput, let parent = superview {
             window?.makeFirstResponder(parent)
+            needsDisplay = true
         }
     }
 
@@ -425,7 +449,7 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
 
     func updateHover(atLocalPoint p: CGPoint) {
         guard draggingSlider == nil else { return }
-        if textField.frame.contains(p) {
+        if inputWellRect.contains(p) {
             NSCursor.iBeam.set()
             clearNonTextHover()
             return
@@ -447,7 +471,7 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
         if nextDate {
             FloatingTooltipHUD.show(L("在水印文案末尾自动附加今天日期"), anchorRectInView: dateRect, of: self)
         } else if nextSlider == .size {
-            FloatingTooltipHUD.show(L("拖拽或滚轮调节水印大小（50%–220%）"), anchorRectInView: sizeSliderHitRect, of: self)
+            FloatingTooltipHUD.show(L("拖拽或滚轮调节水印大小（1–100）"), anchorRectInView: sizeSliderHitRect, of: self)
         } else if nextSlider == .opacity {
             FloatingTooltipHUD.show(L("拖拽或滚轮调节水印透明度"), anchorRectInView: opacitySliderHitRect, of: self)
         } else {
@@ -473,9 +497,10 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
     override func mouseDown(with event: NSEvent) {
         FloatingTooltipHUD.hide(for: self)
         let p = convert(event.locationInWindow, from: nil)
-        if textField.frame.contains(p) {
+        if inputWellRect.contains(p) {
             if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
             window?.makeFirstResponder(textField)
+            needsDisplay = true
             return
         }
         endTextEditingIfNeeded()
@@ -507,16 +532,26 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
 
     override func scrollWheel(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        let delta = event.hasPreciseScrollingDeltas ? (-event.scrollingDeltaY * 0.004) : (event.scrollingDeltaY > 0 ? 0.05 : -0.05)
-        guard abs(delta) > 0.0005 else { return }
         if p.y >= opacitySliderHitRect.minY {
+            let delta = event.hasPreciseScrollingDeltas ? (-event.scrollingDeltaY * 0.004) : (event.scrollingDeltaY > 0 ? 0.05 : -0.05)
+            guard abs(delta) > 0.0005 else { return }
             let next = CaptureWatermarkConfig.clampedOpacity(opacityValue + delta)
             opacityValue = next
             onOpacityChanged?(next)
         } else {
-            let next = CaptureWatermarkConfig.clampedSizeScale(sizeScaleValue + delta * 2.0)
-            sizeScaleValue = next
-            onSizeScaleChanged?(next)
+            let levelDelta: CGFloat = event.hasPreciseScrollingDeltas
+                ? (-event.scrollingDeltaY * 0.35)
+                : (event.scrollingDeltaY > 0 ? 3.0 : (event.scrollingDeltaY < 0 ? -3.0 : 0))
+            guard abs(levelDelta) > 0.001 else { return }
+            sizeScrollRemainder += levelDelta
+            let step = Int(sizeScrollRemainder.rounded(.towardZero))
+            guard step != 0 else { return }
+            sizeScrollRemainder -= CGFloat(step)
+            let curLevel = CaptureWatermarkConfig.sizeLevel(forScale: sizeScaleValue)
+            let nextLevel = CaptureWatermarkConfig.clampedSizeLevel(curLevel + step)
+            let nextScale = CaptureWatermarkConfig.sizeScale(forLevel: nextLevel)
+            sizeScaleValue = nextScale
+            onSizeScaleChanged?(nextScale)
         }
     }
 
@@ -525,7 +560,9 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
         let ratio = min(1.0, max(0.0, (x - trackMinX) / span))
         switch kind {
         case .size:
-            let next = CaptureWatermarkConfig.minSizeScale + ratio * (CaptureWatermarkConfig.maxSizeScale - CaptureWatermarkConfig.minSizeScale)
+            let levelSpan = CaptureWatermarkConfig.maxSizeLevel - CaptureWatermarkConfig.minSizeLevel
+            let level = CaptureWatermarkConfig.minSizeLevel + Int((ratio * CGFloat(levelSpan)).rounded())
+            let next = CaptureWatermarkConfig.sizeScale(forLevel: level)
             sizeScaleValue = next
             onSizeScaleChanged?(next)
         case .opacity:
@@ -536,6 +573,9 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
     }
 
     // MARK: - NSTextFieldDelegate
+
+    func controlTextDidBeginEditing(_ obj: Notification) { needsDisplay = true }
+    func controlTextDidEndEditing(_ obj: Notification) { needsDisplay = true }
 
     func controlTextDidChange(_ obj: Notification) {
         onTextChanged?(textField.stringValue)
@@ -597,13 +637,33 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
             align: .center
         )
 
-        // 3) 大小与透明度双微滑块
-        let sizeNorm = (sizeScaleValue - CaptureWatermarkConfig.minSizeScale)
-            / max(0.001, CaptureWatermarkConfig.maxSizeScale - CaptureWatermarkConfig.minSizeScale)
+        // 2.5) 深浅统一的圆角输入凹槽（聚焦时带柔和蓝色焦点环）
+        let focused = isEditingInput
+        let wellPath = CGPath(roundedRect: inputWellRect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6.0, cornerHeight: 6.0, transform: nil)
+        ctx.saveGState()
+        if focused {
+            ctx.setStrokeColor(MSnipUITheme.accent.withAlphaComponent(0.20).cgColor)
+            ctx.setLineWidth(3.0)
+            ctx.addPath(wellPath)
+            ctx.strokePath()
+        }
+        ctx.setFillColor(MSnipUITheme.inputWellBg.cgColor)
+        ctx.addPath(wellPath)
+        ctx.fillPath()
+        ctx.setStrokeColor((focused ? MSnipUITheme.accent.withAlphaComponent(0.85) : MSnipUITheme.borderStrong).cgColor)
+        ctx.setLineWidth(focused ? 1.2 : 0.9)
+        ctx.addPath(wellPath)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        // 3) 大小（1–100）与透明度（15%–100%）双微滑块
+        let sizeLevel = CaptureWatermarkConfig.sizeLevel(forScale: sizeScaleValue)
+        let sizeNorm = CGFloat(sizeLevel - CaptureWatermarkConfig.minSizeLevel)
+            / CGFloat(max(1, CaptureWatermarkConfig.maxSizeLevel - CaptureWatermarkConfig.minSizeLevel))
         drawCompactSliderRow(
             ctx: ctx, cy: 65, symbol: "textformat.size",
             norm: sizeNorm,
-            label: "\(Int((sizeScaleValue * 100).rounded()))%",
+            label: "\(sizeLevel)",
             highlighted: draggingSlider == .size || hoveredSlider == .size
         )
         let opNorm = (opacityValue - CaptureWatermarkConfig.minOpacity)
@@ -624,7 +684,7 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
         label: String,
         highlighted: Bool
     ) {
-        ToolbarView.drawToolbarIcon(symbol, in: CGRect(x: 7, y: cy - 7, width: 14, height: 14), baseSize: 10.5, alpha: 0.78, tint: MSnipUITheme.inkSecondary)
+        ToolbarView.drawToolbarIcon(symbol, in: CGRect(x: 8, y: cy - 7, width: 14, height: 14), baseSize: 10.5, alpha: 0.78, tint: MSnipUITheme.inkSecondary)
 
         let trackH: CGFloat = 4.0
         let trackW = trackMaxX - trackMinX
@@ -642,7 +702,7 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
             ctx.addPath(CGPath(roundedRect: CGRect(x: trackMinX, y: trackRect.minY, width: fillW, height: trackH), cornerWidth: 2.0, cornerHeight: 2.0, transform: nil))
             ctx.fillPath()
         }
-        let thumbR: CGFloat = highlighted ? 6.0 : 5.2
+        let thumbR: CGFloat = highlighted ? 5.6 : 4.8
         let thumbX = trackMinX + fillW
         let thumbRect = CGRect(x: thumbX - thumbR, y: cy - thumbR, width: thumbR * 2, height: thumbR * 2)
         ctx.saveGState()
@@ -651,14 +711,17 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
         ctx.fillEllipse(in: thumbRect)
         ctx.restoreGState()
         ctx.setStrokeColor(MSnipUITheme.accent.cgColor)
-        ctx.setLineWidth(1.8)
+        ctx.setLineWidth(1.6)
         ctx.strokeEllipse(in: thumbRect.insetBy(dx: 0.5, dy: 0.5))
 
+        // 右对齐读数并预留足量净空（滑块在 100 / 100% 最右端时仍与文字保持 ≥ 8pt 间距，绝不遮挡）
+        let labelX = trackMaxX + 15
         GeekTheme.drawText(
             label,
-            in: CGRect(x: trackMaxX + 6, y: cy - 8, width: Self.panelSize.width - trackMaxX - 10, height: 16),
+            in: CGRect(x: labelX, y: cy - 8, width: Self.panelSize.width - labelX - 7, height: 16),
             font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold),
-            color: activeStyle != .none ? MSnipUITheme.accent : MSnipUITheme.inkSecondary
+            color: activeStyle != .none ? MSnipUITheme.accent : MSnipUITheme.inkSecondary,
+            align: .right
         )
         ctx.restoreGState()
     }

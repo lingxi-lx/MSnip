@@ -268,22 +268,26 @@ extension ToolbarView {
         label: String,
         tip: String
     ) -> HitItem {
-        let font = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
-        let symW = GeekTheme.symbolEntry("checkmark", pointSize: 12.5, weight: .bold)?.pointSize.width ?? 12
+        let font = NSFont.systemFont(ofSize: 12.0, weight: .medium)
+        let symW = GeekTheme.symbolEntry("checkmark", pointSize: 10.5, weight: .semibold)?.pointSize.width ?? 10
         let textW = GeekTheme.measureTextWidth(label, font: font)
         let gap: CGFloat = 4.5
-        let w: CGFloat = max(60, ceil(symW + gap + textW + 18))
-        let rect = CGRect(x: x + 2, y: y, width: w, height: h)
+        let w: CGFloat = max(62, ceil(symW + gap + textW + 20))
+        let btnH = h - 1.0
+        let rect = CGRect(x: x + 2, y: y + 0.5, width: w, height: btnH)
         x += 2 + w
         return HitItem(
             rect: rect,
             tooltip: tip,
             enabled: true,
             draw: { ctx, r, hov in
-                MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 5.5, hovered: hov)
+                MSnipUITheme.drawPrimaryCTA(ctx: ctx, rect: r, radius: 5.8, hovered: hov)
                 let sx = GeekTheme.snap(r.midX - (symW + gap + textW) * 0.5)
-                GeekTheme.drawSymbol("checkmark", pointSize: 12.5, weight: .bold, in: CGRect(x: sx, y: r.minY, width: symW, height: r.height), alpha: 1.0, tint: .white)
+                ctx.saveGState()
+                ctx.setShadow(offset: CGSize(width: 0, height: 0.5), blur: 0.8, color: NSColor.black.withAlphaComponent(0.14).cgColor)
+                GeekTheme.drawSymbol("checkmark", pointSize: 10.5, weight: .semibold, in: CGRect(x: sx, y: r.minY, width: symW, height: r.height), alpha: 0.98, tint: .white)
                 GeekTheme.drawText(label, in: CGRect(x: sx + symW + gap, y: r.minY, width: textW + 2, height: r.height), font: font, color: .white)
+                ctx.restoreGState()
             },
             action: .confirmCopy
         )

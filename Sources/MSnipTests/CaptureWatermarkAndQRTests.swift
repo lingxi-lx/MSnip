@@ -12,12 +12,32 @@ func testCaptureWatermarkAndQR() {
     check(fallbackStyle.resolvedText() == "@xy", "文案应去除首尾空白")
 
     let fixedDate = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 7))!
-    let withDate = CaptureWatermarkConfig(preferredStyle: .tiled, text: "", opacity: 1.8, sizeScale: 5.0, includeDate: true)
+    let withDate = CaptureWatermarkConfig(preferredStyle: .tiled, text: "", opacity: 1.8, sizeScale: 9.0, includeDate: true)
     check(abs(withDate.opacity - 1.0) < 0.001, "过高透明度应钳位至 1.0")
     check(abs(withDate.sizeScale - CaptureWatermarkConfig.maxSizeScale) < 0.001, "过大缩放比例应钳位至 maxSizeScale")
     check(withDate.resolvedText(now: fixedDate) == "MSnip · 2026-12-07", "空文案开启附加日期应拼出 MSnip · yyyy-MM-dd")
     let customDate = CaptureWatermarkConfig(preferredStyle: .corner, text: "内部文档", opacity: 0.65, sizeScale: 1.4, includeDate: true)
     check(customDate.resolvedText(now: fixedDate) == "内部文档 · 2026-12-07", "自定义文案附加日期格式应正确")
+
+    // 1–100 档位与倍率映射：逐档严格递增、全量往返无误差、40 档对应 1.0×，1→100 总比值 ≥ 15×
+    check(CaptureWatermarkConfig.sizeLevel(forScale: CaptureWatermarkConfig.defaultSizeScale) == CaptureWatermarkConfig.defaultSizeLevel,
+          "默认倍率 1.0 应映射到默认档位 \(CaptureWatermarkConfig.defaultSizeLevel)")
+    check(CaptureWatermarkConfig.maxSizeScale / CaptureWatermarkConfig.minSizeScale >= 15.0,
+          "水印 1–100 档位应提供充裕的字号缩放比值（≥ 15×）")
+    var prevScale: CGFloat = 0
+    for lvl in CaptureWatermarkConfig.minSizeLevel...CaptureWatermarkConfig.maxSizeLevel {
+        let sc = CaptureWatermarkConfig.sizeScale(forLevel: lvl)
+        check(sc > prevScale, "水印档位 \(lvl) 倍率应严格递增")
+        check(CaptureWatermarkConfig.sizeLevel(forScale: sc) == lvl, "水印档位 \(lvl) 应支持无损往返")
+        prevScale = sc
+    }
+    var levelConfig = CaptureWatermarkConfig()
+    levelConfig.sizeLevel = 100
+    check(abs(levelConfig.sizeScale - CaptureWatermarkConfig.maxSizeScale) < 0.0001 && levelConfig.sizeLevel == 100,
+          "sizeLevel=100 应精确对应 maxSizeScale")
+    levelConfig.sizeLevel = 1
+    check(abs(levelConfig.sizeScale - CaptureWatermarkConfig.minSizeScale) < 0.0001 && levelConfig.sizeLevel == 1,
+          "sizeLevel=1 应精确对应 minSizeScale")
 
     if let enc = try? JSONEncoder().encode(customDate),
        let dec = try? JSONDecoder().decode(CaptureWatermarkConfig.self, from: enc) {
@@ -67,14 +87,22 @@ func testCaptureWatermarkAndQR() {
     )
     let tiledBaked = AnnotationRenderer.bakeExportImage(
         sampler: lightSampler, selection: sel, imageScale: 2.0, annotations: [],
-        watermarkText: "MSnip", watermarkStyle: .tiled, watermarkOpacity: 0.85
+        watermarkText: "MSnip", watermarkStyle: .tiled, watermarkOpacity: 0.85,
+        watermarkSizeScale: CaptureWatermarkConfig.sizeScale(forLevel: 1)
     )
-    check(plainBaked != nil && cornerBaked != nil && tiledBaked != nil, "水印烘焙应成功生成 CGImage")
+    let tiledLargeBaked = AnnotationRenderer.bakeExportImage(
+        sampler: lightSampler, selection: sel, imageScale: 2.0, annotations: [],
+        watermarkText: "MSnip", watermarkStyle: .tiled, watermarkOpacity: 0.85,
+        watermarkSizeScale: CaptureWatermarkConfig.sizeScale(forLevel: 100)
+    )
+    check(plainBaked != nil && cornerBaked != nil && tiledBaked != nil && tiledLargeBaked != nil, "水印烘焙应成功生成 CGImage")
     let plainBytes = VisionWorkerCodec.extractRGBA(from: plainBaked!)!.data
     let cornerBytes = VisionWorkerCodec.extractRGBA(from: cornerBaked!)!.data
     let tiledBytes = VisionWorkerCodec.extractRGBA(from: tiledBaked!)!.data
+    let tiledLargeBytes = VisionWorkerCodec.extractRGBA(from: tiledLargeBaked!)!.data
     check(cornerBytes != plainBytes, "角标水印导出后应真实写入像素")
     check(tiledBytes != plainBytes && tiledBytes != cornerBytes, "平铺水印导出后应与无水印及角标版本不同")
+    check(tiledLargeBytes != tiledBytes, "1 档与 100 档水印渲染尺寸应产生明显视觉差异")
 
     // 3) 二维码归一化坐标映射到覆盖层翻转坐标系（左上角原点）
     let det = DetectedBarcode(payload: "https://example.com", box: CGRect(x: 0.2, y: 0.1, width: 0.3, height: 0.4), isQRCode: true)

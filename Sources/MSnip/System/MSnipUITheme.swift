@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import MSnipCore
+import QuartzCore
 
 /// MSnip 统一双模语义设计令牌（浅色 Daylight Porcelain / 深色 Carbon Dark，随窗口 `effectiveAppearance` 实时切换）
 enum MSnipUITheme {
@@ -22,7 +23,13 @@ enum MSnipUITheme {
     static let activeSoftFill = dyn(light: NSColor(srgbRed: 0.047, green: 0.431, blue: 0.953, alpha: 0.13), dark: NSColor(srgbRed: 0.280, green: 0.565, blue: 1.000, alpha: 0.20))
 
     static let borderHairline = dyn(light: NSColor(srgbRed: 0.080, green: 0.120, blue: 0.200, alpha: 0.11), dark: NSColor.white.withAlphaComponent(0.10))
-    static let borderStrong   = dyn(light: NSColor(srgbRed: 0.080, green: 0.120, blue: 0.200, alpha: 0.18), dark: NSColor.white.withAlphaComponent(0.18))
+    static let borderStrong   = dyn(light: NSColor(srgbRed: 0.080, green: 0.120, blue: 0.220, alpha: 0.16), dark: NSColor.white.withAlphaComponent(0.16))
+
+    // 立体烤瓷浮层（样式 B：零模糊微渐变 + 顶部 1px 折光高光）与深浅统一输入槽令牌
+    static let porcelainTop      = dyn(light: NSColor(srgbRed: 1.000, green: 1.000, blue: 1.000, alpha: 1.0), dark: NSColor(srgbRed: 0.145, green: 0.161, blue: 0.198, alpha: 1.0))
+    static let porcelainBottom   = dyn(light: NSColor(srgbRed: 0.958, green: 0.967, blue: 0.982, alpha: 1.0), dark: NSColor(srgbRed: 0.100, green: 0.114, blue: 0.145, alpha: 1.0))
+    static let porcelainSpecular = dyn(light: NSColor.white.withAlphaComponent(0.95), dark: NSColor.white.withAlphaComponent(0.14))
+    static let inputWellBg       = dyn(light: NSColor.white, dark: NSColor(srgbRed: 0.068, green: 0.078, blue: 0.102, alpha: 1.0))
 
     static let inkPrimary     = dyn(light: NSColor(srgbRed: 0.078, green: 0.098, blue: 0.137, alpha: 1.0), dark: NSColor(srgbRed: 0.949, green: 0.961, blue: 0.980, alpha: 1.0))
     static let inkSecondary   = dyn(light: NSColor(srgbRed: 0.318, green: 0.357, blue: 0.427, alpha: 1.0), dark: NSColor(srgbRed: 0.640, green: 0.686, blue: 0.761, alpha: 1.0))
@@ -37,13 +44,42 @@ enum MSnipUITheme {
 
     // MARK: - CoreGraphics Primitives
 
+    /// 零模糊立体烤瓷浮层：极克制顶亮底暗微渐变 + 顶部 1px 折光内高光 + 发丝外描边（浅色清透、深色沉稳、绝不发脏）
     static func drawPorcelainBar(ctx: CGContext, bounds: CGRect, radius: CGFloat = 9.5) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let cr = min(radius, min(r.width, r.height) * 0.5)
+        let path = CGPath(roundedRect: r, cornerWidth: cr, cornerHeight: cr, transform: nil)
+        let flipped = NSGraphicsContext.current?.isFlipped ?? true
+        let topY = flipped ? r.minY : r.maxY
+        let botY = flipped ? r.maxY : r.minY
+
         ctx.saveGState()
-        ctx.setFillColor(cardBg.cgColor)
         ctx.addPath(path)
-        ctx.fillPath()
+        ctx.clip()
+        if let g = CGGradient(
+            colorsSpace: ColorSpaces.sRGB,
+            colors: [porcelainTop.cgColor, porcelainBottom.cgColor] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: r.midX, y: topY), end: CGPoint(x: r.midX, y: botY), options: [])
+        } else {
+            ctx.setFillColor(cardBg.cgColor)
+            ctx.fill(r)
+        }
+        // 顶部 1px 折光内高光（仅覆盖上半圆弧附近，营造温和的物理按键边缘反射）
+        let specRect = r.insetBy(dx: 0.75, dy: 0.75)
+        let specPath = CGPath(roundedRect: specRect, cornerWidth: max(1, cr - 0.75), cornerHeight: max(1, cr - 0.75), transform: nil)
+        let clipTopH = min(max(3.0, cr * 0.75), r.height * 0.42)
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: r.minX, y: flipped ? r.minY : r.maxY - clipTopH, width: r.width, height: clipTopH))
+        ctx.setStrokeColor(porcelainSpecular.cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(specPath)
+        ctx.strokePath()
+        ctx.restoreGState()
+        ctx.restoreGState()
+
+        ctx.saveGState()
         ctx.setStrokeColor(borderStrong.cgColor)
         ctx.setLineWidth(1.0)
         ctx.addPath(path)
@@ -51,32 +87,151 @@ enum MSnipUITheme {
         ctx.restoreGState()
     }
 
-    static func drawPrimaryCTA(ctx: CGContext, rect: CGRect, radius: CGFloat = 6.5, color: NSColor = accent, hovered: Bool) {
-        let top = (color === danger)
-            ? NSColor(srgbRed: 0.96, green: 0.27, blue: 0.36, alpha: 1.0)
-            : (color === accent ? NSColor(srgbRed: 0.14, green: 0.53, blue: 1.0, alpha: 1.0) : color)
-        let bot = (color === danger)
-            ? NSColor(srgbRed: 0.84, green: 0.14, blue: 0.24, alpha: 1.0)
-            : (color === accent ? NSColor(srgbRed: 0.04, green: 0.39, blue: 0.92, alpha: 1.0) : color)
-        drawGradientCTA(ctx: ctx, rect: rect, radius: radius, topColor: top, bottomColor: bot, hovered: hovered)
+    /// 浮层克制轻入场微动效（110ms 淡入 + 2.5pt 轻位移动画；纯 GPU 图层动画，不改变逻辑 frame、零命中延迟，尊重系统「减弱动态效果」）
+    static func animateFloatingReveal(_ view: NSView, dy: CGFloat = 2.5) {
+        guard view.window != nil,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let layer = view.layer else { return }
+        let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.duration = 0.11
+        fade.timingFunction = timing
+
+        let slide = CABasicAnimation(keyPath: "transform.translation.y")
+        slide.fromValue = dy
+        slide.toValue = 0.0
+        slide.duration = 0.11
+        slide.timingFunction = timing
+
+        layer.removeAnimation(forKey: "msnipRevealFade")
+        layer.removeAnimation(forKey: "msnipRevealSlide")
+        layer.add(fade, forKey: "msnipRevealFade")
+        layer.add(slide, forKey: "msnipRevealSlide")
     }
 
-    static func drawGradientCTA(ctx: CGContext, rect: CGRect, radius: CGFloat, topColor: NSColor, bottomColor: NSColor, hovered: Bool) {
-        let t = hovered ? (topColor.blended(withFraction: 0.10, of: .black) ?? topColor) : topColor
-        let b = hovered ? (bottomColor.blended(withFraction: 0.10, of: .black) ?? bottomColor) : bottomColor
-        let p = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    /// 设置页签与子页切换的方向性轻滑入 + 淡入微动效（纯 GPU 图层动画，不改 frame、不延迟交互，自动遵循减弱动态效果）
+    static func animateTabPageEntrance(_ view: NSView, fromDirection dir: CGFloat) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        view.wantsLayer = true
+        guard let layer = view.layer else { return }
+        let timing = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.0
+        fade.toValue = 1.0
+        fade.duration = 0.16
+        fade.timingFunction = timing
+
+        let slide = CABasicAnimation(keyPath: "transform.translation.x")
+        slide.fromValue = dir * 16.0
+        slide.toValue = 0.0
+        slide.duration = 0.19
+        slide.timingFunction = timing
+
+        layer.removeAnimation(forKey: "msnipTabFade")
+        layer.removeAnimation(forKey: "msnipTabSlide")
+        layer.add(fade, forKey: "msnipTabFade")
+        layer.add(slide, forKey: "msnipTabSlide")
+    }
+
+    static func drawPrimaryCTA(ctx: CGContext, rect: CGRect, radius: CGFloat = 6.0, color: NSColor = accent, hovered: Bool, pressed: Bool = false) {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let top: NSColor
+        let bot: NSColor
+        if color === danger {
+            top = NSColor(srgbRed: 0.906, green: 0.275, blue: 0.341, alpha: 1.0)
+            bot = NSColor(srgbRed: 0.808, green: 0.184, blue: 0.255, alpha: 1.0)
+        } else if color === accent {
+            // Linear / Stripe 丝缎钴蓝微浮雕：窄明度落差、去塑料泛白，兼顾深浅模式辨识度
+            top = isDark
+                ? NSColor(srgbRed: 0.212, green: 0.478, blue: 0.945, alpha: 1.0)
+                : NSColor(srgbRed: 0.145, green: 0.435, blue: 0.935, alpha: 1.0)
+            bot = isDark
+                ? NSColor(srgbRed: 0.149, green: 0.392, blue: 0.855, alpha: 1.0)
+                : NSColor(srgbRed: 0.094, green: 0.353, blue: 0.843, alpha: 1.0)
+        } else {
+            top = color
+            bot = color.blended(withFraction: 0.10, of: .black) ?? color
+        }
+        drawGradientCTA(ctx: ctx, rect: rect, radius: radius, topColor: top, bottomColor: bot, hovered: hovered, pressed: pressed)
+    }
+
+    static func drawGradientCTA(ctx: CGContext, rect: CGRect, radius: CGFloat, topColor: NSColor, bottomColor: NSColor, hovered: Bool, pressed: Bool = false) {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let t: NSColor
+        let b: NSColor
+        if pressed {
+            t = bottomColor.blended(withFraction: 0.10, of: .black) ?? bottomColor
+            b = topColor.blended(withFraction: 0.08, of: .black) ?? topColor
+        } else if hovered {
+            t = topColor.blended(withFraction: 0.07, of: .white) ?? topColor
+            b = bottomColor.blended(withFraction: 0.04, of: .white) ?? bottomColor
+        } else {
+            t = topColor
+            b = bottomColor
+        }
+        let cr = min(radius, min(rect.width, rect.height) * 0.5)
+        let p = CGPath(roundedRect: rect, cornerWidth: cr, cornerHeight: cr, transform: nil)
+        let flipped = NSGraphicsContext.current?.isFlipped ?? true
+        let topY = flipped ? rect.minY : rect.maxY
+        let botY = flipped ? rect.maxY : rect.minY
         let cs = ColorSpaces.sRGB
+
+        // 1) 紧致同色接触柔影（留住工具栏底缘呼吸感，按下时收平）
+        if !pressed {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: CGSize(width: 0, height: flipped ? 0.9 : -0.9),
+                blur: hovered ? 3.2 : 2.0,
+                color: b.withAlphaComponent(isDark ? (hovered ? 0.40 : 0.30) : (hovered ? 0.28 : 0.20)).cgColor
+            )
+            ctx.setFillColor(b.cgColor)
+            ctx.addPath(p)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        // 2) 丝缎窄落差主渐变
         ctx.saveGState()
         ctx.addPath(p)
         ctx.clip()
-        if let g = CGGradient(colorsSpace: cs, colors: [t.cgColor, b.cgColor] as CFArray, locations: [0, 1]) {
-            ctx.drawLinearGradient(g, start: CGPoint(x: rect.midX, y: rect.minY), end: CGPoint(x: rect.midX, y: rect.maxY), options: [])
+        if let g = CGGradient(colorsSpace: cs, colors: [t.cgColor, b.cgColor] as CFArray, locations: [0.0, 1.0]) {
+            ctx.drawLinearGradient(g, start: CGPoint(x: rect.midX, y: topY), end: CGPoint(x: rect.midX, y: botY), options: [])
+        }
+
+        // 3) 连续渐变 1px 内倒角环（顶冷白微折光 → 转角自然衰减 → 底暗倒角，无硬切边）
+        let innerRect = rect.insetBy(dx: 0.75, dy: 0.75)
+        let innerPath = CGPath(roundedRect: innerRect, cornerWidth: max(1, cr - 0.75), cornerHeight: max(1, cr - 0.75), transform: nil)
+        ctx.saveGState()
+        ctx.addPath(innerPath)
+        ctx.setLineWidth(1.0)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        let ringColors: [CGColor] = pressed
+            ? [
+                NSColor.black.withAlphaComponent(0.24).cgColor,
+                NSColor.black.withAlphaComponent(0.04).cgColor,
+                NSColor.white.withAlphaComponent(0.10).cgColor
+            ]
+            : [
+                NSColor.white.withAlphaComponent(hovered ? 0.30 : 0.24).cgColor,
+                NSColor.white.withAlphaComponent(hovered ? 0.08 : 0.05).cgColor,
+                NSColor.black.withAlphaComponent(0.18).cgColor
+            ]
+        let ringLocs: [CGFloat] = pressed ? [0.0, 0.45, 1.0] : [0.0, 0.38, 1.0]
+        if let ringGrad = CGGradient(colorsSpace: cs, colors: ringColors as CFArray, locations: ringLocs) {
+            ctx.drawLinearGradient(ringGrad, start: CGPoint(x: rect.midX, y: topY), end: CGPoint(x: rect.midX, y: botY), options: [])
         }
         ctx.restoreGState()
+        ctx.restoreGState()
+
+        // 4) 外圈极细暗描边收口，深浅烤瓷条上边缘皆清晰利落
         ctx.saveGState()
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.22).cgColor)
-        ctx.setLineWidth(1.0)
-        ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: max(1, radius - 0.5), cornerHeight: max(1, radius - 0.5), transform: nil))
+        ctx.setStrokeColor(NSColor.black.withAlphaComponent(isDark ? 0.34 : 0.14).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: 0.375, dy: 0.375), cornerWidth: max(1, cr - 0.375), cornerHeight: max(1, cr - 0.375), transform: nil))
         ctx.strokePath()
         ctx.restoreGState()
     }

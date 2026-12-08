@@ -487,6 +487,7 @@ extension OverlayView {
             saveMenu.isHidden = true
             return
         }
+        let wasToolbarHidden = toolbar.isHidden
         toolbar.isHidden = false
         let barSize = toolbar.frame.size
         let sf = snapshot.screen.frame
@@ -511,6 +512,7 @@ extension OverlayView {
             }
             toolbar.setFrameOrigin(NSPoint(x: round(x), y: round(y)))
         }
+        if wasToolbarHidden { MSnipUITheme.animateFloatingReveal(toolbar, dy: 3.0) }
         repositionSubbar()
 
         if isRecordingMode {
@@ -522,6 +524,7 @@ extension OverlayView {
             return
         }
 
+        let wasSidePillsHidden = sidePills.isHidden
         sidePills.isHidden = false
         let pillSz = OverlaySidePillsView.viewSize
         let rightX = sel.maxX + 10
@@ -539,8 +542,10 @@ extension OverlayView {
             py = min(max(safeTop + 4, sel.minY + 12), safeBottom - pillSz.height)
         }
         sidePills.setFrameOrigin(NSPoint(x: round(px), y: round(py)))
+        if wasSidePillsHidden { MSnipUITheme.animateFloatingReveal(sidePills, dy: 2.0) }
 
         if activeSideSlider == .corner {
+            let wasCornerHidden = cornerSlider.isHidden
             cornerSlider.ratio = cornerRadiusRatio
             cornerSlider.isHidden = false
             let sSz = OverlayCornerSliderView.barSize
@@ -551,12 +556,14 @@ extension OverlayView {
                 : max(6, min(altLeftX, bounds.width - sSz.width - 6))
             let sy = min(max(safeTop, sidePills.frame.minY + OverlaySidePillsView.slotCenterY(0) - sSz.height * 0.5), safeBottom - sSz.height)
             cornerSlider.setFrameOrigin(NSPoint(x: round(sx), y: round(sy)))
+            if wasCornerHidden { MSnipUITheme.animateFloatingReveal(cornerSlider, dy: 2.0) }
         } else {
             cornerSlider.isHidden = true
         }
         repositionWatermarkAndQRPanels(sel: sel, safeTop: safeTop, safeBottom: safeBottom)
 
         if isSaveMenuVisible {
+            let wasSaveHidden = saveMenu.isHidden
             saveMenu.isHidden = false
             let mSz = saveMenu.frame.size
             let tf = toolbar.frame
@@ -566,6 +573,7 @@ extension OverlayView {
             let aboveY = topEdge - mSz.height - 6
             let my = (belowY + mSz.height <= safeBottom) ? belowY : max(safeTop, aboveY)
             saveMenu.setFrameOrigin(NSPoint(x: round(mx), y: round(my)))
+            if wasSaveHidden { MSnipUITheme.animateFloatingReveal(saveMenu, dy: 3.0) }
         } else {
             saveMenu.isHidden = true
         }
@@ -632,6 +640,7 @@ extension OverlayView {
             subbar.isHidden = true
             return
         }
+        let wasSubbarHidden = subbar.isHidden
         subbar.refresh()
         subbar.isHidden = false
         let sf = snapshot.screen.frame
@@ -653,5 +662,6 @@ extension OverlayView {
             sy = max(safeTop, aboveY)
         }
         subbar.setFrameOrigin(NSPoint(x: round(sx), y: round(sy)))
+        if wasSubbarHidden { MSnipUITheme.animateFloatingReveal(subbar, dy: barIsAboveSel ? -2.0 : 2.0) }
     }
 }

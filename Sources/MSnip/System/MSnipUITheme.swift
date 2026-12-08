@@ -289,12 +289,63 @@ enum MSnipUITheme {
         ctx.restoreGState()
     }
 
-    static func systemSymbol(_ name: String) -> NSImage? {
-        NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    static func systemSymbol(_ name: String, pointSize: CGFloat = 14.0) -> NSImage? {
+        if name == "msnip.longshot" {
+            return longShotVectorSymbol(pointSize: pointSize)
+        }
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)
+    }
+
+    /// 滚动长截图定制矢量模板图标（开口向下的取景框 + 居中向上剪刀，复刻经典长截辨识度并对齐 SF Symbols 线宽）
+    private static func longShotVectorSymbol(pointSize: CGFloat) -> NSImage {
+        let side = max(12.0, ceil(pointSize * 1.12))
+        let img = NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let s = rect.width / 16.0
+            let sw = max(1.2, 1.62 * s)
+            ctx.saveGState()
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setLineWidth(sw)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+
+            // 1) 上半开口向下的倒 U 形滚动取景框
+            let frame = CGMutablePath()
+            let cr = 1.25 * s
+            frame.move(to: CGPoint(x: 1.9 * s, y: 8.6 * s))
+            frame.addLine(to: CGPoint(x: 1.9 * s, y: 2.0 * s + cr))
+            frame.addArc(tangent1End: CGPoint(x: 1.9 * s, y: 2.0 * s), tangent2End: CGPoint(x: 1.9 * s + cr, y: 2.0 * s), radius: cr)
+            frame.addLine(to: CGPoint(x: 14.1 * s - cr, y: 2.0 * s))
+            frame.addArc(tangent1End: CGPoint(x: 14.1 * s, y: 2.0 * s), tangent2End: CGPoint(x: 14.1 * s, y: 2.0 * s + cr), radius: cr)
+            frame.addLine(to: CGPoint(x: 14.1 * s, y: 8.6 * s))
+            ctx.addPath(frame)
+            ctx.strokePath()
+
+            // 2) 下方双剪刀环
+            let r = 1.95 * s
+            let cy = 12.55 * s
+            let lx = 4.9 * s
+            let rx = 11.1 * s
+            ctx.strokeEllipse(in: CGRect(x: lx - r, y: cy - r, width: r * 2, height: r * 2))
+            ctx.strokeEllipse(in: CGRect(x: rx - r, y: cy - r, width: r * 2, height: r * 2))
+
+            // 3) 向上交叉伸入取景框的双刃
+            let blades = CGMutablePath()
+            blades.move(to: CGPoint(x: 6.25 * s, y: 11.05 * s))
+            blades.addLine(to: CGPoint(x: 10.95 * s, y: 5.55 * s))
+            blades.move(to: CGPoint(x: 9.75 * s, y: 11.05 * s))
+            blades.addLine(to: CGPoint(x: 5.05 * s, y: 5.55 * s))
+            ctx.addPath(blades)
+            ctx.strokePath()
+            ctx.restoreGState()
+            return true
+        }
+        img.isTemplate = true
+        return img
     }
 
     static func menuSymbol(_ name: String, pt: CGFloat = 13) -> NSImage? {
-        guard let base = systemSymbol(name) else { return nil }
+        guard let base = systemSymbol(name, pointSize: pt) else { return nil }
         let cfg = NSImage.SymbolConfiguration(pointSize: pt, weight: .medium)
         let img = base.withSymbolConfiguration(cfg) ?? base
         img.isTemplate = true

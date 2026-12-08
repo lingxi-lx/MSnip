@@ -73,7 +73,7 @@ extension AppController {
             title: L("截取当前全屏"), symbol: "rectangle.dashed", action: #selector(captureCurrentFullScreen), slot: .fullScreenCapture,
             toolTip: L("截取鼠标所在屏幕并复制（按住 ⌥ 点击直接保存到默认目录）")
         )
-        addHotKeyItem(title: L("滚动长截图"), symbol: "scissors", action: #selector(startQuickLongShot), slot: .longShot)
+        addHotKeyItem(title: L("滚动长截图"), symbol: "msnip.longshot", action: #selector(startQuickLongShot), slot: .longShot)
         let delayRoot = addItem(title: L("延时截图"), symbol: "timer")
         let delaySub = NSMenu(); delaySub.autoenablesItems = false
         for secs in DelayedCaptureSettings.quickPresets {

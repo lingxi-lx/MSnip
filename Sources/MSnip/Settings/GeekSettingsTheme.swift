@@ -446,7 +446,7 @@ extension GeekTheme {
         }()
         let key = "\(name)@\(pointSize)-\(weight.rawValue)@\(Int(scale))x" as NSString
         if let hit = symbolCache.object(forKey: key) { return hit.entry }
-        guard let base = MSnipUITheme.systemSymbol(name) else { return nil }
+        guard let base = MSnipUITheme.systemSymbol(name, pointSize: pointSize) else { return nil }
         let cfg = NSImage.SymbolConfiguration(pointSize: pointSize, weight: weight)
         let img = base.withSymbolConfiguration(cfg) ?? base
         let padPt: CGFloat = 4.0

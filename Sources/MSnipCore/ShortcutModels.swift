@@ -65,7 +65,7 @@ public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
         case .translate:         return "character.bubble"
         case .textTranslate:     return "text.bubble"
         case .translateReplace:  return "arrow.left.arrow.right.square"
-        case .longShot:          return "scissors"
+        case .longShot:          return "msnip.longshot"
         case .record:            return "video"
         case .delayedCapture:    return "timer"
         case .fullScreenCapture: return "rectangle.dashed"
@@ -298,7 +298,7 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
     public var symbol: String {
         switch self {
         case .copy: return "doc.on.doc";       case .quickSave: return "square.and.arrow.down"; case .pin: return "pin";             case .ocr: return "text.viewfinder"
-        case .translate: return "character.bubble"; case .longShot: return "scissors";          case .record: return "video";        case .cancel: return "xmark.circle"
+        case .translate: return "character.bubble"; case .longShot: return "msnip.longshot";    case .record: return "video";        case .cancel: return "xmark.circle"
         case .rect: return "rectangle";        case .arrow: return "arrow.up.right";            case .pen: return "pencil";          case .text: return "character"
         case .step: return "1.circle";         case .mosaic: return "checkerboard.rectangle";   case .eraser: return "eraser";       case .textCapsule: return "capsule"
         case .cornerRadius: return "app";      case .backdropOrCoord: return "scope";           case .watermark: return "signature"; case .snapWindow: return "macwindow"

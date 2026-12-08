@@ -18,7 +18,7 @@ concurrency:
 jobs:
   release:
     if: vars.MSNIP_RELEASE_SIGNING == 'true'
-    runs-on: macos-15
+    runs-on: macos-26  # 与 CI 一致，用最新工具链，体积与本地打包接近
     environment: release
     timeout-minutes: 60
     permissions:

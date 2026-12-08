@@ -1,12 +1,12 @@
 # MSnip 操作实录 · MSnip in action
 
-## 把报错截图贴进终端 · Paste an annotated error into Terminal
+## 吸附、标注、打码、翻译并直投终端 · Snap, annotate, redact, translate & paste into Terminal
 
-鼠标悬停在 TypeScript 报错面板上，单击选中整个面板。框出 `reading 'map'`，加上箭头和说明，按 **⌘C**。切到终端按 **⌘V**，刚才那张 PNG 的路径就出现在 `claude` 命令里。
+按 **⌥A** 依次精准吸附代码块、`.env.local` 与报错卡并单击锁定整个诊断面板；快速画红框加箭头，点击「一键隐码」离线遮盖 API Key 与邮箱（保留变量名），点击「原位翻译」用 Apple 离线翻译就地译出报错内容，复制后在终端按 **⌘V** 直接贴出 PNG 文件路径供 `claude` 读取。
 
-Hover over the TypeScript error to snap to its bounds. Mark the failing expression, copy the capture, then press **⌘V** in Terminal to insert the PNG path into the command.
+Press **⌥A** to snap across the code editor, `.env.local`, and error cards, then lock the diagnostics panel in one click. Mark the error with a box and arrow, click **Auto Redact** to mask the API key and email offline while keeping variable names readable, translate the error in place with Apple offline translation, copy, and press **⌘V** in Terminal to paste the PNG path directly into `claude`.
 
-![从报错吸附、圈记到终端粘贴图片路径 / From snapping to an error to pasting its PNG path](hero.gif)
+![精准吸附、快速标注、一键离线打码 Key、原位离线翻译并直投终端粘贴 PNG 路径 / Smart snap, fast markup, offline key redaction, in-place translation, and Terminal PNG path paste](hero.gif)
 
 [中文首图](hero.png) · [English GIF](hero-en.gif) · [English screenshot](hero-en.png)
 

@@ -32,9 +32,9 @@
 
 <br/>
 
-[![按 ⌥A 截下 TypeScript 报错面板，框出出错的表达式并加上箭头和说明，复制后在终端按 ⌘V，贴出的是这张截图的文件路径](docs/showcase/hero.gif)](docs/showcase/README.md)
+[![按 ⌥A 精准吸附代码与诊断面板，快速红框箭头标注、一键离线打码 API Key 与邮箱、原位离线翻译报错，复制后在终端按 ⌘V 直接贴出 PNG 文件路径](docs/showcase/hero.gif)](docs/showcase/README.md)
 
-<p align="center"><sub>截下报错并标注，复制后在终端按 <code>⌘V</code> 直接贴出图片路径，Claude Code、Codex 可直接读取；在聊天软件与文档里按 <code>⌘V</code> 贴出的是原图。<a href="docs/showcase/README.md">查看完整操作实录</a></sub></p>
+<p align="center"><sub>8 秒一镜到底：<code>⌥A</code> 精准吸附面板 → 快速框选加箭头 → 一键离线打码 API Key 与邮箱 → 原位离线翻译报错 → 复制后在终端按 <code>⌘V</code> 直接贴出 PNG 路径供 Claude Code / Codex 读取（聊天与文档里自动贴原图）。<a href="docs/showcase/README.md">查看完整操作实录</a></sub></p>
 
 <a id="和常见截图工具比较"></a>
 ## 功能与性能对比

@@ -30,9 +30,9 @@ All in one menu bar app with zero third-party dependencies. Captures stay on you
 
 <br/>
 
-[![Press ⌥A to capture a TypeScript error, mark the failing expression with a box, an arrow and a note, copy it, then press ⌘V in Terminal to paste the screenshot's file path](docs/showcase/hero-en.gif)](docs/showcase/README.md)
+[![Press ⌥A to snap accurately across editor panels, mark the error with a box and arrow, auto-redact API keys and email offline, translate in place, and paste the PNG file path straight into Terminal](docs/showcase/hero-en.gif)](docs/showcase/README.md)
 
-<p align="center"><sub>Capture and mark up an error, copy it, and <code>⌘V</code> in a terminal pastes the image path for Claude Code or Codex to read; in chat apps and documents, <code>⌘V</code> pastes the image itself. <a href="docs/showcase/README.md">More workflows</a></sub></p>
+<p align="center"><sub>8-second workflow: <code>⌥A</code> smart panel snap → box &amp; arrow markup → one-click offline redaction of API key &amp; email → in-place offline translation → <code>⌘V</code> in Terminal pastes the PNG path for Claude Code / Codex (chat apps &amp; docs receive the image). <a href="docs/showcase/README.md">More workflows</a></sub></p>
 
 <a id="how-it-compares"></a>
 ## How it compares

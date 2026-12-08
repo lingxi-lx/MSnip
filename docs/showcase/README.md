@@ -34,7 +34,7 @@ Recorded on a Mac in MSnip 1.1.4 using Apple offline translation. In Chrome or T
 | 截图框选后按 **Y**，原位覆盖离线译文并按住对比原文 / Translate in place with **Y**, hold to compare | [原位翻译](translate-in-place.gif) | [In-place translation](translate-in-place-en.gif) |
 | 截图框选后按 **⌥Y**，核对左边的原图与右边的原文、译文 / Compare the screenshot, recognized text and translation | [双栏对照](translate-side-by-side.gif) | [Side-by-side translation](translate-side-by-side-en.gif) |
 | 多引擎并行对照（Apple 离线 + DeepSeek）与润色 / 纠错 / 解释 / Parallel multi-engine comparison & LLM polish/fix/explain | [并行对照](stills/parallel-translate.png) | [Parallel comparison](stills/parallel-translate-en.png) |
-| 截完按 **P** 钉在桌面，切换页面常驻并滚轮缩放 / Pin captures above all windows with **P** and zoom via scroll | [桌面贴图](pin-window.gif) | [Pin to desktop](pin-window-en.gif) |
+| 截完按 **P** 钉在桌面，直接划选复制图内文字，点顶部外侧浮条 `✎` 原位二次标注 / Pin above all windows with **P**, copy text via Live Text, and click `✎` to annotate in place | [桌面贴图](pin-window.gif) | [Pin to desktop](pin-window-en.gif) |
 
 [下载 7 段独立 MP4 素材 / Download all 7 clips as individual MP4s (ZIP)](outputs/translation-clips.zip?raw=true)
 
@@ -44,15 +44,15 @@ Both screenshot workflows start with Capture Area (default **⌥A**). **Y** uses
 
 ## 从菜单栏到沿岸图册 · From the menu bar to a coastal atlas
 
-菜单已用 MSnip 1.1.4 重录。「最近截图」、暂存架和拼图用的是同一组三张虚构的沿岸地图。暂存架与拼图保留了 1.0.0 的操作过程，新版拼图侧栏已按布局、样式和导出等功能分组。
+暂存架与多图拼接已使用新版界面完整重录（侧栏按布局、样式、角标与水印、导出分组），四张沿岸地图从顶边暂存架多选直接进入拼图工作台并导出成品图册。
 
-The menu recording shows MSnip 1.1.4. Follow the same three fictional maps into the Shelf and collage recordings from 1.0.0. The current collage sidebar groups layout, style and export controls into sections.
+The Shelf and Collage clips are freshly recorded on the latest grouped-sidebar UI, following four coastal map cards from top-edge Shelf multi-select straight into Collage Studio and final export.
 
 | 操作 / Workflow | 中文界面 | English UI | 成品 / Result |
 | --- | --- | --- | --- |
-| 从「划词 / 文本翻译」移到「最近截图」，查看三张缩略图 / Move from Translate Text / Selection to Recent Screenshots to see the three thumbnails | [菜单栏与最近截图](menu-bar.webp) | [Menu bar and recent screenshots](menu-bar-en.webp) | — |
-| 鼠标碰顶，按 ⌘ 点选三张图 / Open the Shelf from the top edge and ⌘-click three maps in order | [暂存架](top-shelf.webp) | [Top Shelf](top-shelf-en.webp) | — |
-| 从横排切到网格并保存 / Switch from a row to a grid and save | [多图拼接](collage.webp) | [Image collage](collage-en.webp) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
+| 从「划词 / 文本翻译」移到「最近截图」，查看缩略图 / Move from Translate Text / Selection to Recent Screenshots to see thumbnails | [菜单栏与最近截图](menu-bar.webp) | [Menu bar and recent screenshots](menu-bar-en.webp) | — |
+| 鼠标碰顶滑出暂存架，按 ⌘ 依次点选四张图并打开拼图 / Slide down the Shelf from the top edge, ⌘-click four maps and open Collage Studio | [暂存架](top-shelf.gif) | [Top Shelf](top-shelf-en.gif) | — |
+| 从横排切到 2×2 网格，套用渐变底色、序号角标与水印并复制 / Switch from a row to a 2×2 grid with gradient, step badges, watermark and copy | [多图拼接](collage.gif) | [Image collage](collage-en.gif) | [中文 PNG](outputs/coast-atlas.png) · [English PNG](outputs/coast-atlas-en.png) |
 
 ## 录屏测试卡 · Recording test card
 

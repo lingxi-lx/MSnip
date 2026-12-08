@@ -4,7 +4,7 @@
 
 # MSnip
 
-**A native macOS screenshot & translation tool in 3.4 MB**
+**A native macOS screenshot & translation tool in ~3 MB**
 
 **≈ Snipaste-style capture & pins + Bob-style selection translation + scrolling capture, recording and offline OCR**
 
@@ -17,7 +17,7 @@ All in one menu bar app with zero third-party dependencies. Captures stay on you
   <a href="https://github.com/xy-tuoren/MSnip/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xy-tuoren/MSnip?style=flat-square&color=E3B341"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?style=flat-square&logo=swift&logoColor=white">
-  <img alt="App size 3.4 MB" src="https://img.shields.io/badge/app_size-3.4_MB-6366F1?style=flat-square">
+  <img alt="App size ~3 MB" src="https://img.shields.io/badge/app_size-~3_MB-6366F1?style=flat-square">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/idle_CPU-0%25-0EA5E9?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-10B981?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-PolyForm_Noncommercial-D97706?style=flat-square"></a>
@@ -40,19 +40,19 @@ All in one menu bar app with zero third-party dependencies. Captures stay on you
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/footprint-en-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/showcase/footprint-en-light.svg" />
-  <img src="docs/showcase/footprint-en-light.svg" width="100%" alt="MSnip 3.4 MB macOS app size comparison, bundle breakdown, and measured idle memory" />
+  <img src="docs/showcase/footprint-en-light.svg" width="100%" alt="MSnip ~3 MB macOS app size comparison, bundle breakdown, and measured idle memory" />
 </picture>
 
-MSnip has no third-party dependencies. It relies only on built-in macOS frameworks (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), without bundling Electron, Qt, ONNX, or `ffmpeg`. On Apple silicon (arm64), the unpacked app is 3.4 MB (1.6 MB zipped): 3.3 MB (97.3%) is the stripped executable, 38 KB is the generated icon, 36 KB is the LZMA-compressed localization file, and about 16 KB is metadata and signature.
+MSnip has no third-party dependencies. It relies only on built-in macOS frameworks (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), without bundling Electron, Qt, ONNX, or `ffmpeg`. On Apple silicon (arm64), the unpacked app is around 3 MB (~2 MB zipped): almost all of it is the stripped executable (~97%), plus ~40 KB for the generated icon, ~36 KB for the LZMA-compressed localization file, and ~16 KB for metadata and signature.
 
-Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size check on every local build and CI run (up to 3.6 MB on arm64, 5.0 MB on x86_64). In the menu bar, it idles at around 32 MB of physical memory and 0% CPU with no background polling. Full-screen bitmaps and temporary buffers are freed as soon as a capture, scroll stitch, or recording ends, and windows such as Settings, Collage, OCR, Math, and the Permission Guide are released when closed. Offline Vision OCR, QR detection, and redaction run in an on-demand helper process that exits after 25 seconds of idle time, returning roughly 100 MB of model memory to macOS. MP4 recordings use hardware H.264, and long GIFs stream to disk with LZ4 instead of growing in memory.
+Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size check on every local build and CI run. In the menu bar, it idles at around 32 MB of physical memory and 0% CPU with no background polling. Full-screen bitmaps and temporary buffers are freed as soon as a capture, scroll stitch, or recording ends, and windows such as Settings, Collage, OCR, Math, and the Permission Guide are released when closed. Offline Vision OCR, QR detection, and redaction run in an on-demand helper process that exits after 25 seconds of idle time, returning roughly 100 MB of model memory to macOS. MP4 recordings use hardware H.264, and long GIFs stream to disk with LZ4 instead of growing in memory.
 
 > Basic capture, markup, and desktop pins are common across most tools, so the table below compares size, memory, and key capabilities (compiled from official sites and public macOS installers in December 2026 at list prices; "—" means not mentioned or unsupported; please [open an issue](https://github.com/xy-tuoren/MSnip/issues) if anything is out of date).
 
 | | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Price** | Free | Free / $12 | Free / Pro $8.99+ | $35 (1 yr updates) | Free / ¥80/yr | **Free for personal use** |
-| **Size &amp; stack** | Built-in | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **3.4 MB · Native Swift (0 deps)** |
+| **Size &amp; stack** | Built-in | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **~3 MB · Native Swift (0 deps)** |
 | **Idle &amp; OCR memory** | System managed | Apple Vision | Bundled model | Cloud sync · Vision | Bundled ONNX | **32 MB idle / 0% CPU; OCR exits after 25 s** |
 | **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal (bidirectional)** |
 | **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ H.264 MP4 + LZ4 GIF, live markup &amp; trim** |
@@ -63,7 +63,7 @@ Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size ch
 | **Detect and redact sensitive info** | — | — | — | — | ✓ | **✓ offline one-click local redaction** |
 | **Paste image path in terminals** | — | — | — | — | — | **✓** |
 
-- **Which one fits**: macOS built-in or Snipaste works well for basic captures and pins; Shottr fits minimal pixel measuring and quick markup; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover both Windows and Mac. If you want captures, pins, watermarks, offline translation, scrolling capture, recording, OCR, QR scanning, LaTeX, local redaction, and terminal image-path pasting together in one 3.4 MB native app with no plugins and no account, MSnip is built for that.
+- **Which one fits**: macOS built-in or Snipaste works well for basic captures and pins; Shottr fits minimal pixel measuring and quick markup; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover both Windows and Mac. If you want captures, pins, watermarks, offline translation, scrolling capture, recording, OCR, QR scanning, LaTeX, local redaction, and terminal image-path pasting together in one ~3 MB native app with no plugins and no account, MSnip is built for that.
 
 <a id="see-it-in-action"></a>
 ## See it in action
@@ -128,9 +128,9 @@ Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sampl
   <tr>
     <td width="50%" valign="top">
       <a id="pin-to-desktop"></a>
-      <b>Pin to desktop</b><br/>
-      <sub>Press <code>P</code> to float any capture above all windows with scroll-to-zoom, opacity, click-through, Live Text selection, and <code>⌘-drag</code> out as PNG.</sub><br/><br/>
-      <a href="docs/showcase/pin-window-en.gif"><img src="docs/showcase/pin-window-en.gif" width="100%" alt="Capturing dark metric cards and pressing P pins them floating above the light FAQ page with scroll-wheel zoom"/></a>
+      <b>Pin to desktop (Live Text copy + in-place edit)</b><br/>
+      <sub>Press <code>P</code> to float any capture above all windows: drag-select and copy text directly inside the pin, click <code>✎</code> on the floating bar to add or revise annotations in place, plus zoom, click-through, and <code>⌘-drag</code> out as PNG.</sub><br/><br/>
+      <a href="docs/showcase/pin-window-en.gif"><img src="docs/showcase/pin-window-en.gif" width="100%" alt="A dark API release card pinned above Release Notes: selecting and copying the endpoint URL via Live Text, then clicking Annotate on the external hover bar to draw a red box and arrow in place"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="scrolling-capture"></a>
@@ -149,8 +149,8 @@ Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sampl
     <td width="50%" valign="top">
       <a id="top-shelf"></a><a id="open-the-shelf-from-the-menu-bar"></a>
       <b>Top Shelf &amp; image collage</b><br/>
-      <sub>Move the pointer to the top screen edge to slide down the Shelf, then <code>⌘-click</code> cards in order to stitch them into a collage. <a href="docs/showcase/outputs/coast-atlas-en.png">Finished atlas</a></sub><br/><br/>
-      <a href="docs/showcase/top-shelf-en.webp"><img src="docs/showcase/top-shelf-en.webp" width="100%" alt="The Shelf slides down and the three maps receive numbered badges in the order they are selected"/></a>
+      <sub>Move the pointer to the top screen edge to slide down the Shelf, <code>⌘-click</code> cards in order, and open Collage Studio in one click. <a href="docs/showcase/outputs/coast-atlas-en.png">Finished atlas</a></sub><br/><br/>
+      <a href="docs/showcase/top-shelf-en.gif"><img src="docs/showcase/top-shelf-en.gif" width="100%" alt="The Shelf slides down from the top edge, four map cards receive numbered badges via ⌘-click, and clicking Collage (4) opens Collage Studio"/></a>
     </td>
   </tr>
 </table>
@@ -182,9 +182,9 @@ Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sampl
     </td>
     <td width="50%" valign="top">
       <a id="image-collage"></a>
-      <b>Image collage output</b><br/>
-      <sub>Row, column or 2–4 column grid with aspect presets, spacing, gradient backdrops, shadows, badges, watermarks and 0.25–2× scaling. <a href="docs/showcase/collage-en.webp">Collage clip</a></sub><br/><br/>
-      <a href="docs/showcase/outputs/coast-atlas-en.png"><img src="docs/showcase/outputs/coast-atlas-en.png" width="100%" alt="Finished two-column coastal atlas exported from MSnip Collage"/></a>
+      <b>Image collage studio</b><br/>
+      <sub>Row, column or 2–4 column grid with aspect presets, spacing, gradient backdrops, shadows, badges, watermarks and 0.25–2× scaling. <a href="docs/showcase/outputs/coast-atlas-en.png">Finished PNG</a></sub><br/><br/>
+      <a href="docs/showcase/collage-en.gif"><img src="docs/showcase/collage-en.gif" width="100%" alt="MSnip Collage Studio switching four coastal maps from row to 2-column grid with Aurora gradient backdrop, step badges, corner watermark, and one-click copy"/></a>
     </td>
   </tr>
   <tr>
@@ -250,8 +250,8 @@ Upgrade later with `brew upgrade --cask msnip` (on Homebrew 7+, if an upgrade co
 
 Download from [Releases](https://github.com/xy-tuoren/MSnip/releases/latest) (check Apple menu › About This Mac: "Apple M…" means Apple silicon, "Intel" means Intel):
 
-- `MSnip-v*-macOS-arm64.zip`: Apple silicon (M1 and later, ~1.6 MB zip / 3.4 MB unpacked)
-- `MSnip-v*-macOS-x86_64.zip`: Intel Macs (~2.3 MB zip / 4.6 MB unpacked)
+- `MSnip-v*-macOS-arm64.zip`: Apple silicon (M1 and later, ~3 MB unpacked)
+- `MSnip-v*-macOS-x86_64.zip`: Intel Macs (~4–5 MB unpacked)
 
 Unzip and drag into Applications. Because the app is not notarized by Apple yet, if macOS says it is damaged or from an unidentified developer on first launch, run `xattr -cr /Applications/MSnip.app` once. Future updates can be installed directly in-app with one click from the menu bar or Settings (with SHA-256 and signature verification), without re-downloading in a browser or running `xattr` again.
 
@@ -398,9 +398,9 @@ They may want the same shortcuts. Settings › Shortcuts can scan for conflicts 
 </details>
 
 <details>
-<summary><strong>How is it only 3.4 MB?</strong></summary>
+<summary><strong>How is it only ~3 MB?</strong></summary>
 
-Many screenshot tools ship an Electron or Qt runtime, a browser engine, ONNX or `ffmpeg`. MSnip uses only frameworks built into macOS (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), builds with `-Osize`, LLVM Outliner and stripped symbols, generates its 38 KB palette-optimized icon in code, and compresses its English localization table to 36 KB with LZMA. Packaging and CI refuse any build over the size cap (see [How it compares](#how-it-compares) above).
+Many screenshot tools ship an Electron or Qt runtime, a browser engine, ONNX or `ffmpeg`. MSnip uses only frameworks built into macOS (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), builds with `-Osize`, LLVM Outliner and stripped symbols, generates its ~40 KB palette-optimized icon in code, and compresses its English localization table to ~36 KB with LZMA. Packaging and CI refuse any build over the size cap (see [How it compares](#how-it-compares) above).
 
 </details>
 
@@ -430,8 +430,8 @@ Zero third-party dependencies: algorithms and models live in `MSnipCore` (UI-fre
 ```bash
 swift build                          # compile check
 swift run MSnipTests                 # run all unit tests
-bash scripts/bundle.sh               # package for this Mac's architecture (arm64 3.4 MB, ≤ 3.6 MB)
-bash scripts/bundle.sh --arch x86_64 # cross-compile the Intel build (4.6 MB, ≤ 5.0 MB)
+bash scripts/bundle.sh               # package for this Mac's architecture (arm64 ~3 MB unpacked)
+bash scripts/bundle.sh --arch x86_64 # cross-compile the Intel build (~4–5 MB unpacked)
 ```
 
 ```text
@@ -446,9 +446,9 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 
 | Item | Value | Notes |
 | :--- | :--- | :--- |
-| Apple silicon app (arm64) | 3.4 MB (1.6 MB zipped) | 3.3 MB (97.3%) stripped Mach-O; capped at 3.6 MB by packaging &amp; CI |
-| Intel app (x86_64) | 4.6 MB (2.3 MB zipped) | capped at 5.0 MB by packaging &amp; CI |
-| Bundled resources | Icon 38 KB · LZMA l10n 36 KB | procedural palette-PNG icon set + LZMA-compressed localization |
+| Apple silicon app (arm64) | ~3 MB (~2 MB zipped) | ~97% stripped Mach-O; enforced by packaging &amp; CI size check |
+| Intel app (x86_64) | ~4–5 MB (~2–3 MB zipped) | enforced by packaging &amp; CI size check |
+| Bundled resources | Icon ~40 KB · LZMA l10n ~36 KB | procedural palette-PNG icon set + LZMA-compressed localization |
 | Idle RAM / CPU / deps | 32 MB / 0.0% / 0 external deps | event-driven zero polling; `--vision-worker` exits after 25 s idle freeing ~100 MB; windows dealloc on close |
 | Capture overlay refresh | follows display | up to 120 Hz on ProMotion displays |
 

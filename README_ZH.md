@@ -6,7 +6,7 @@
 
 <sub>麦截，取「Mac 截图」的谐音</sub>
 
-**3.4 MB 的原生 macOS 截图与翻译工具**
+**约 3 MB 的原生 macOS 截图与翻译工具**
 
 **≈ Snipaste 的截图贴图 + Bob 的划词翻译 + 双向长截图、录屏标注与离线识字**
 
@@ -19,7 +19,7 @@
   <a href="https://github.com/xy-tuoren/MSnip/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xy-tuoren/MSnip?style=flat-square&color=E3B341"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-111827?style=flat-square&logo=apple&logoColor=white">
   <img alt="Swift" src="https://img.shields.io/badge/Swift-native-F05138?style=flat-square&logo=swift&logoColor=white">
-  <img alt="App size 3.4 MB" src="https://img.shields.io/badge/app_size-3.4_MB-6366F1?style=flat-square">
+  <img alt="App size ~3 MB" src="https://img.shields.io/badge/app_size-~3_MB-6366F1?style=flat-square">
   <img alt="Idle CPU 0%" src="https://img.shields.io/badge/idle_CPU-0%25-0EA5E9?style=flat-square">
   <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-10B981?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-PolyForm_Noncommercial-D97706?style=flat-square"></a>
@@ -42,19 +42,19 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/footprint-zh-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/showcase/footprint-zh-light.svg" />
-  <img src="docs/showcase/footprint-zh-light.svg" width="100%" alt="MSnip 3.4 MB 体积对比、内部文件占比与常驻性能实测" />
+  <img src="docs/showcase/footprint-zh-light.svg" width="100%" alt="MSnip 约 3 MB 体积对比、内部文件占比与常驻性能实测" />
 </picture>
 
-MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），不打包 Electron、Qt、ONNX 或 `ffmpeg`。arm64 版本解压后共 3.4 MB（Zip 1.6 MB）：可执行文件占 3.3 MB（97.3%），代码生成的图标 38 KB，LZMA 压缩的英文译文表 36 KB，其余约 16 KB 是清单和签名。
+MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），不打包 Electron、Qt、ONNX 或 `ffmpeg`。arm64 版本解压后约 3 MB（Zip 约 2 MB）：绝大部分是裁剪后的可执行文件（约 97%），代码生成的图标约 40 KB，LZMA 压缩的英文译文表约 36 KB，其余约 16 KB 是清单和签名。
 
-编译时启用 `-Osize`、LLVM Outliner 和符号裁剪，本地打包与 CI 都会校验体积上限（arm64 不超过 3.6 MB，x86_64 不超过 5.0 MB）。平时常驻菜单栏待机物理内存约 32 MB、CPU 0%，没有后台轮询；截图、长截图和录屏结束后会立即释放全屏位图和临时缓存，设置、拼图、识字、公式与权限引导窗口关闭即销毁。离线的 Vision 识字、扫码和打码运行在按需启动的子进程里，闲置 25 秒自动退出，把约 100 MB 的模型内存还给系统；MP4 录屏走硬件 H.264，长 GIF 走 LZ4 磁盘暂存，录久了内存也不会跟着涨。
+编译时启用 `-Osize`、LLVM Outliner 和符号裁剪，本地打包与 CI 都会校验体积上限。平时常驻菜单栏待机物理内存约 32 MB、CPU 0%，没有后台轮询；截图、长截图和录屏结束后会立即释放全屏位图和临时缓存，设置、拼图、识字、公式与权限引导窗口关闭即销毁。离线的 Vision 识字、扫码和打码运行在按需启动的子进程里，闲置 25 秒自动退出，把约 100 MB 的模型内存还给系统；MP4 录屏走硬件 H.264，长 GIF 走 LZ4 磁盘暂存，录久了内存也不会跟着涨。
 
 > 基础截图、标注和桌面贴图各家大多已支持，下表主要对比体积、内存和特色功能（整理自 2026 年 12 月官网与公开安装包，价格按原价，「—」表示未提及或不支持，如有出入欢迎[提 Issue](https://github.com/xy-tuoren/MSnip/issues)）。
 
 | | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **价格** | 免费 | 免费 / $12 | 免费 / Pro $8.99 起 | $35（含 1 年更新） | 免费 / 会员 ¥80/年 | **个人免费** |
-| **体积与技术栈** | 系统内置 | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **3.4 MB · 原生 Swift（0 依赖）** |
+| **体积与技术栈** | 系统内置 | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **约 3 MB · 原生 Swift（0 依赖）** |
 | **待机与识字内存** | 系统托管 | 系统 Vision | 内置模型 | 含云服务 · Vision | 内置 ONNX | **待机 32 MB / 0% CPU；识字 25s 退出还内存** |
 | **滚动长截图** | — | ✓ | — | ✓ 纵 + 横 | ✓ | **✓ 纵 + 横（双向拼接）** |
 | **录屏** | ✓ 视频 | — | — | ✓ 视频 + GIF | ✓ 视频 + GIF | **✓ H.264 MP4 + LZ4 GIF，边录边画与裁剪** |
@@ -65,7 +65,7 @@ MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、Scre
 | **自动识别并打码** | — | — | — | — | ✓ | **✓ 本机离线一键打码** |
 | **终端粘贴图片路径** | — | — | — | — | — | **✓** |
 
-- **按需选择**：只需基础截图贴图选系统自带或 Snipaste；只需极简像素测量与标注选 Shottr；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows 和 Mac 选 Snipaste 或 PixPin；如果你希望在一个 3.4 MB 的原生应用里把截图贴图、水印、离线翻译、长截图、录屏裁剪、OCR / 扫码、公式识别、一键打码和终端贴图路径都解决掉，不装多余插件也不需要账号，MSnip 会比较顺手。
+- **按需选择**：只需基础截图贴图选系统自带或 Snipaste；只需极简像素测量与标注选 Shottr；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows 和 Mac 选 Snipaste 或 PixPin；如果你希望在一个约 3 MB 的原生应用里把截图贴图、水印、离线翻译、长截图、录屏裁剪、OCR / 扫码、公式识别、一键打码和终端贴图路径都解决掉，不装多余插件也不需要账号，MSnip 会比较顺手。
 
 <a id="操作实录"></a>
 ## 操作实录
@@ -130,9 +130,9 @@ MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、Scre
   <tr>
     <td width="50%" valign="top">
       <a id="桌面贴图"></a>
-      <b>桌面悬浮贴图</b><br/>
-      <sub>截完按 <code>P</code> 钉在所有窗口之上，支持滚轮缩放、透明、鼠标穿透、实况文本划词，按住 <code>⌘</code> 拖出就是 PNG 文件。</sub><br/><br/>
-      <a href="docs/showcase/pin-window.gif"><img src="docs/showcase/pin-window.gif" width="100%" alt="截取深色指标卡按 P 钉在桌面，切到浅色页面仍浮在最前并支持滚轮缩放"/></a>
+      <b>桌面悬浮贴图（实况划词 + 原位二次修改）</b><br/>
+      <sub>截完按 <code>P</code> 钉在所有窗口之上：图内直接划选复制文字，悬停外侧浮条点 <code>✎</code> 即可原位二次加框加箭头，还支持滚轮缩放、穿透与 <code>⌘</code> 拖出 PNG。</sub><br/><br/>
+      <a href="docs/showcase/pin-window.gif"><img src="docs/showcase/pin-window.gif" width="100%" alt="悬浮在发布清单上的深色配置贴图：先用实况文本直接划选复制接口地址，再点顶部外侧浮条的标注按钮原位画红框和箭头完成二次修改"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="滚动长截图"></a>
@@ -151,8 +151,8 @@ MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、Scre
     <td width="50%" valign="top">
       <a id="顶部暂存架"></a><a id="从菜单栏打开暂存架"></a>
       <b>顶部暂存架与拼图</b><br/>
-      <sub>鼠标移到屏幕顶边呼出暂存架，按住 <code>⌘</code> 依次点选卡片排好顺序，再送进拼图窗口。<a href="docs/showcase/outputs/coast-atlas.png">查看成品图册</a></sub><br/><br/>
-      <a href="docs/showcase/top-shelf.webp"><img src="docs/showcase/top-shelf.webp" width="100%" alt="鼠标碰顶呼出暂存架，依次选中三张地图，右侧出现「拼图 (3)」按钮"/></a>
+      <sub>鼠标移到屏幕顶边呼出暂存架，按住 <code>⌘</code> 依次点选卡片排好顺序，一键送进拼图工作台。<a href="docs/showcase/outputs/coast-atlas.png">查看成品图册</a></sub><br/><br/>
+      <a href="docs/showcase/top-shelf.gif"><img src="docs/showcase/top-shelf.gif" width="100%" alt="鼠标移至屏幕顶边滑出暂存架，按住 ⌘ 依次点选四张地图后点击「拼图 (4)」直接打开拼图工作台"/></a>
     </td>
   </tr>
 </table>
@@ -184,9 +184,9 @@ MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、Scre
     </td>
     <td width="50%" valign="top">
       <a id="多图拼接"></a>
-      <b>多图拼接成品（图册导出）</b><br/>
-      <sub>横排 / 竖排 / 2–4 列网格拼接，支持画幅、留白、渐变底色、柔影、角标水印与 0.25–2× 缩放导出。<a href="docs/showcase/collage.webp">查看拼接过程</a></sub><br/><br/>
-      <a href="docs/showcase/outputs/coast-atlas.png"><img src="docs/showcase/outputs/coast-atlas.png" width="100%" alt="三张沿岸地图拼成的双列网格成品图册"/></a>
+      <b>多图拼接工作台</b><br/>
+      <sub>横排 / 竖排 / 2–4 列网格实时切换，支持留白、渐变底色、柔影、序号角标、水印与 0.25–2× 缩放导出。<a href="docs/showcase/outputs/coast-atlas.png">查看高清成品 PNG</a></sub><br/><br/>
+      <a href="docs/showcase/collage.gif"><img src="docs/showcase/collage.gif" width="100%" alt="在拼图工作台将四张沿岸地图从横排切换为 2 列网格，套用极光渐变底色、序号角标与角落水印并一键复制到剪贴板"/></a>
     </td>
   </tr>
   <tr>
@@ -252,8 +252,8 @@ brew install --cask xy-tuoren/msnip/msnip
 
 前往 [Releases](https://github.com/xy-tuoren/MSnip/releases/latest) 下载对应芯片压缩包（左上角苹果菜单 ›「关于本机」中写有 Apple M 为 Apple 芯片，Intel 为 Intel 芯片）：
 
-- `MSnip-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，Zip 约 1.6 MB / 解压 3.4 MB）
-- `MSnip-v*-macOS-x86_64.zip`：Intel 芯片（Zip 约 2.3 MB / 解压 4.6 MB）
+- `MSnip-v*-macOS-arm64.zip`：Apple 芯片（M1 及以上，解压约 3 MB）
+- `MSnip-v*-macOS-x86_64.zip`：Intel 芯片（解压约 4–5 MB）
 
 解压拖入「应用程序」即可。安装包暂未经过 Apple 公证，浏览器下载后首次打开若提示「已损坏」或「无法验证开发者」，在终端执行一次 `xattr -cr /Applications/MSnip.app` 即可；后续发现新版本时，在菜单栏或设置窗左上角点击更新即可在应用内自动下载校验、覆盖并重启，无需再手动下载或再次执行命令行。
 
@@ -400,9 +400,9 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 </details>
 
 <details>
-<summary><strong>为什么只有 3.4 MB？</strong></summary>
+<summary><strong>为什么只有约 3 MB？</strong></summary>
 
-很多截图工具会自带 Electron / Qt 运行时、浏览器内核、ONNX 或 `ffmpeg`。MSnip 只用 macOS 自带的框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），编译时开启 `-Osize`、LLVM Outliner 并裁掉无用符号，应用图标是程序生成的 38 KB 调色板矢量图，英文译文表以 LZMA 压成 36 KB。打包脚本与 CI 都会校验体积上限，超标就不允许出包（详见上方「[功能与性能对比](#和常见截图工具比较)」）。
+很多截图工具会自带 Electron / Qt 运行时、浏览器内核、ONNX 或 `ffmpeg`。MSnip 只用 macOS 自带的框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），编译时开启 `-Osize`、LLVM Outliner 并裁掉无用符号，应用图标是程序生成的约 40 KB 调色板矢量图，英文译文表以 LZMA 压成约 36 KB。打包脚本与 CI 都会校验体积上限，超标就不允许出包（详见上方「[功能与性能对比](#和常见截图工具比较)」）。
 
 </details>
 
@@ -432,8 +432,8 @@ open "msnip://capture"     # 也支持 translate、ocr、silent-ocr、shelf、lo
 ```bash
 swift build                          # 编译检查
 swift run MSnipTests                 # 运行全部单元测试
-bash scripts/bundle.sh               # 打包本机架构版本（arm64 3.4 MB，≤ 3.6 MB）
-bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版本（4.6 MB，≤ 5.0 MB）
+bash scripts/bundle.sh               # 打包本机架构版本（arm64 解压约 3 MB）
+bash scripts/bundle.sh --arch x86_64 # 交叉编译 Intel 版本（解压约 4–5 MB）
 ```
 
 ```text
@@ -448,9 +448,9 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 
 | 项目 | 数值 | 说明 |
 | :--- | :--- | :--- |
-| Apple 芯片版（arm64） | 3.4 MB（Zip 1.6 MB） | 其中 Mach-O 3.3 MB（97.3%）；打包与 CI 硬上限 3.6 MB |
-| Intel 版（x86_64） | 4.6 MB（Zip 2.3 MB） | 打包与 CI 硬上限 5.0 MB |
-| 资源文件 | 图标 38 KB · LZMA 译文 36 KB | 纯代码生成的调色板矢量图标集 + LZMA 压缩英文译文表 |
+| Apple 芯片版（arm64） | 约 3 MB（Zip 约 2 MB） | 绝大部分为裁剪后的 Mach-O（约 97%）；打包与 CI 校验体积上限 |
+| Intel 版（x86_64） | 约 4–5 MB（Zip 约 2–3 MB） | 打包与 CI 校验体积上限 |
+| 资源文件 | 图标约 40 KB · LZMA 译文约 36 KB | 纯代码生成的调色板矢量图标集 + LZMA 压缩英文译文表 |
 | 常驻内存 / CPU / 依赖 | 32 MB / 0.0% / 0 外部依赖 | 纯事件驱动零轮询；`--vision-worker` 闲置 25s 退出归还 ~100 MB；关窗即释控制器 |
 | 覆盖层交互刷新率 | 跟随显示器 | ProMotion 屏幕最高 120Hz |
 

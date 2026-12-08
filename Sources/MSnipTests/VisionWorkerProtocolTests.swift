@@ -30,7 +30,11 @@ func testVisionWorkerAndIdleGuards() {
             OCRLineObservation(box: CGRect(x: 0.0, y: 0.75, width: 1.0, height: 0.25), text: "key = 12345")
         ],
         barcodes: ["https://example.com/qr", "CODE-128"],
-        sensitiveBoxes: [CGRect(x: 0.25, y: 0.5, width: 0.25, height: 0.125)]
+        sensitiveBoxes: [CGRect(x: 0.25, y: 0.5, width: 0.25, height: 0.125)],
+        barcodeItems: [
+            DetectedBarcode(payload: "https://example.com/qr", box: CGRect(x: 0.125, y: 0.25, width: 0.25, height: 0.25), isQRCode: true),
+            DetectedBarcode(payload: "CODE-128", box: CGRect(x: 0.5, y: 0.5, width: 0.375, height: 0.125), isQRCode: false)
+        ]
     )
     let frame = resp.encodeFrame()
     let parsedHdr = VisionWorkerResponse.decodeHeader(frame.prefix(VisionWorkerResponse.headerByteSize))

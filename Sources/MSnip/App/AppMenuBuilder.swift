@@ -51,22 +51,13 @@ extension AppController {
             menu.addItem(.separator())
         }
 
-        // 有新版本时在顶部显示更新入口（打开设置面板时自动检查）
-        if let update = updateChecker.available {
-            var tip: String
-            if UpdateChecker.installedViaHomebrew {
-                tip = L("打开发布页并复制升级命令 %@", UpdateChecker.homebrewUpgradeCommand)
-            } else if updateChecker.canInstallInPlace(for: update) {
-                tip = L("自动下载校验并重启更新到 %@", update.version.description)
-            } else {
-                tip = L("打开发布页下载新版本")
-            }
-            if let notes = update.releaseNotes, !notes.isEmpty {
-                tip += "\n\n\(notes)"
-            }
-            addItem(title: L("更新到 %@…", update.version.description), symbol: "arrow.down.circle", action: #selector(openUpdatePage), toolTip: tip)
-            menu.addItem(.separator())
-        }
+        // 有新版本时在顶部显示更新入口（打开设置或展开菜单按冷却间隔静默刷新；占位项常驻便于展开中原地更新）
+        let updItem = addItem(title: "", symbol: "arrow.down.circle", action: #selector(openUpdatePage))
+        let updSep = NSMenuItem.separator()
+        menu.addItem(updSep)
+        updateMenuItem = updItem
+        updateSepItem = updSep
+        syncUpdateMenuItem()
 
         // 仅在缺失屏幕录制权限时于最顶部显示单行提醒，授权后自动隐藏
         let screenOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
@@ -116,7 +107,7 @@ extension AppController {
         // 3) 贴图与整理
         addHotKeyItem(title: L("桌面贴图"), symbol: "pin", action: #selector(handlePinHotKey), slot: .pin)
         addHotKeyItem(title: L("顶部暂存架"), symbol: "tray.and.arrow.down", action: #selector(toggleTopShelf), slot: .toggleShelf)
-        addItem(title: L("拼图与合并 PDF…"), symbol: "rectangle.split.2x2", action: #selector(openCollageStudioWindow))
+        addItem(title: L("拼图…"), symbol: "rectangle.split.2x2", action: #selector(openCollageStudioWindow))
 
         // 最近截图（按需懒加载缩略图子菜单，避免每次配置变更/开关贴图都重复解码全部历史缩略图）
         let histTitle = historyRing.entries.isEmpty ? L("最近截图") : L("最近截图（%@）", historyRing.entries.count)
@@ -141,11 +132,6 @@ extension AppController {
 
         // 4) 设置
         addItem(title: L("设置…"), symbol: "slider.horizontal.3", action: #selector(openGeneralPreferences), key: ",", mods: [.command])
-
-        let loginItem = addItem(title: L("开机自动启动"), symbol: "bolt", action: #selector(toggleLaunchAtLogin))
-        loginItem.state = LaunchAtLoginManager.isEnabled ? .on : .off
-        loginMenuItem = loginItem
-
         addItem(title: L("退出 MSnip"), symbol: "power", action: #selector(quitApp), key: "q")
 
         menu.delegate = self
@@ -185,7 +171,7 @@ extension AppController {
         }
 
         sub.addItem(.separator())
-        let openStudio = NSMenuItem(title: L("拼图与合并 PDF…"), action: #selector(openCollageStudioWindow), keyEquivalent: "")
+        let openStudio = NSMenuItem(title: L("拼图…"), action: #selector(openCollageStudioWindow), keyEquivalent: "")
         openStudio.setVisibleImage(MSnipUITheme.menuSymbol("rectangle.split.2x2")); openStudio.target = self
         sub.addItem(openStudio)
         let openDir = NSMenuItem(title: L("打开最近截图目录…"), action: #selector(openHistoryDirectory), keyEquivalent: "")
@@ -207,11 +193,35 @@ extension AppController {
         if let tok = menuActivityToken { ProcessInfo.processInfo.endActivity(tok); menuActivityToken = nil }
     }
 
+    func syncUpdateMenuItem() {
+        guard let item = updateMenuItem, let sep = updateSepItem else { return }
+        guard let update = updateChecker.available else {
+            item.isHidden = true
+            sep.isHidden = true
+            return
+        }
+        var tip: String
+        if UpdateChecker.installedViaHomebrew {
+            tip = L("打开发布页并复制升级命令 %@", UpdateChecker.homebrewUpgradeCommand)
+        } else if updateChecker.canInstallInPlace(for: update) {
+            tip = L("自动下载校验并重启更新到 %@", update.version.description)
+        } else {
+            tip = L("打开发布页下载新版本")
+        }
+        if let notes = update.releaseNotes, !notes.isEmpty {
+            tip += "\n\n\(notes)"
+        }
+        item.title = L("更新到 %@…", update.version.description)
+        item.toolTip = tip
+        item.isHidden = false
+        sep.isHidden = false
+    }
+
     func prepareStatusMenuBeforeOpen() {
+        syncUpdateMenuItem()
         let screenOK = ScreenCapturer.runtimeVerifiedAccess || CGPreflightScreenCaptureAccess()
         axMenuItem?.isHidden = screenOK
         permWarnSepItem?.isHidden = screenOK
-        loginMenuItem?.state = LaunchAtLoginManager.isEnabled ? .on : .off
         historyRootItem?.title = historyRing.entries.isEmpty ? L("最近截图") : L("最近截图（%@）", historyRing.entries.count)
     }
 
@@ -230,6 +240,7 @@ extension AppController {
             if hasShelfInitialized { shelfController.setMenuTrackingPaused(true) }
             beginMenuInteractiveActivity()
             historyRing.prewarmMenuIconsAsync()
+            updateChecker.checkSilentlyFromMenu()
         }
     }
 
@@ -320,11 +331,6 @@ extension AppController {
     @objc func restoreClickThroughPins() { pinManager.restoreAllClickThroughPins() }
     @objc func closeAllPins() { pinManager.closeAll() }
     @objc func openHotKeyRecorder() { translationSettings.show(tab: .shortcuts) }
-
-    @objc func toggleLaunchAtLogin() {
-        _ = LaunchAtLoginManager.setEnabled(!LaunchAtLoginManager.isEnabled)
-        rebuildMenu()
-    }
 
     @objc func openPermissionGuide() {
         showPermissionGuide(pane: nil)

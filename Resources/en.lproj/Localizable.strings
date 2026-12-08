@@ -35,7 +35,7 @@
 "滚动长截图" = "Scrolling Capture";
 "区域录屏" = "Record Area";
 "顶部暂存架" = "Top Shelf";
-"拼图与合并 PDF…" = "Collage & Merge PDF…";
+"拼图…" = "Collage…";
 "最近截图" = "Recent Screenshots";
 "设置…" = "Settings…";
 "退出 MSnip" = "Quit MSnip";
@@ -238,7 +238,7 @@
 "命名、贴图与反馈" = "Naming, Pins & Feedback";
 "支持占位符：{date} {time} {yyyy} {MM} {dd} {HH} {mm} {ss} {w} {h}（留空自动恢复默认）" = "Placeholders: {date} {time} {yyyy} {MM} {dd} {HH} {mm} {ss} {w} {h} (leave empty for the default)";
 "保存文件名模板" = "File name template";
-"拖动进度条精细调节贴图默认发光边（0% 为关闭，双击滑条复位 45%），与截图选框右侧发光边滑条及贴图 ⌥+滚轮实时双向同步" = "Drag to set the default glow border for pins (0% is off, double-click to reset to 45%). Stays in sync with the glow slider next to the selection and ⌥-scroll on a pin";
+"拖动进度条精细调节贴图默认发光边（0% 为关闭，双击滑条复位 45%），与贴图 ⌥+滚轮实时双向同步" = "Drag to set the default glow border for pins (0% is off, double-click to reset to 45%). Stays in sync with ⌥-scroll on a pin";
 "贴图默认发光边" = "Pin glow border";
 "悬停展开（推荐）：贴顶停留 0.55 秒或拖文件到顶边下拉，截图静默收录不自动弹窗打扰；快捷键切换：仅热键或右键菜单呼出；常驻显示：紧凑悬浮条常驻顶部" = "Hover (recommended): opens when the pointer rests at the top edge for 0.55 s or you drag a file there; screenshots are added quietly. Shortcut: opens only with the shortcut or menu. Always: a compact bar stays at the top";
 "顶部暂存架显示方式" = "Top Shelf";
@@ -755,7 +755,7 @@
 "橡皮擦 / 恢复上次选区" = "Eraser / restore last area";
 "切换文字胶囊底色" = "Toggle text background";
 "圆角裁切滑块（配 ⌥ 重置）" = "Corner radius slider (⌥ resets)";
-"发光边强度滑块 / 切换相对坐标" = "Glow slider / relative coordinates";
+"切换相对坐标" = "Toggle relative coordinates";
 "对齐底层窗口（配 ⌥ 抓独立窗口）" = "Snap to window (⌥ capture window)";
 "像素卡尺四向测距" = "Pixel ruler";
 "画笔吸管取色" = "Eyedropper for pen color";
@@ -1223,11 +1223,11 @@
 "钉住暂存架保持展开" = "Pin the Shelf open";
 "收起暂存架 (Esc)" = "Close the Shelf (Esc)";
 "将当前剪贴板图片、文件或文本加入暂存架" = "Add the clipboard image, file or text to the Shelf";
-"打开多图拼接与合并 PDF 窗口（⌘+点击卡片可先自选顺序）" = "Open Collage & Merge PDF (⌘-click cards first to choose the order)";
+"打开多图拼接窗口（⌘+点击卡片可先自选顺序）" = "Open Collage (⌘-click cards first to choose the order)";
 "%@ 项" = "%@ items";
 "剪贴板" = "Clipboard";
 "拼图 (%@)" = "Collage (%@)";
-"拼图 / PDF" = "Collage / PDF";
+"拼图" = "Collage";
 
 /* Overlay/LongShotSession.swift */
 "长截图 · 在框内上下滚动 (%@ × %@)" = "Scrolling capture · Scroll up or down inside the frame (%@ × %@)";
@@ -1299,17 +1299,13 @@
 "长截图 / 录制视频" = "Scrolling capture / record";
 "逐层退回 / 直接退出" = "Step back / quit";
 "圆角 %@%" = "Radius %@%";
-"发光边 %@%" = "Glow %@%";
 "另存为 / 其他位置…" = "Save As / Other Location…";
 "自由选择文件夹或修改文件名 (⌘S / ⇧S)" = "Choose a folder or rename the file (⌘S / ⇧S)";
 
 /* Overlay/OverlayInPlaceOCR.swift */
 "调节圆角比例（B · 滚轮微调 · ⌥+点击归零）" = "Corner radius (B · scroll to adjust · ⌥-click to reset)";
-"调节发光边强度（G · 滚轮调节 · ⌥+点击关闭）" = "Glow strength (G · scroll to adjust · ⌥-click to turn off)";
+"快捷水印（J · 滚轮调大小 · ⌥+滚轮调透明 · ⌥+点击关闭）" = "Quick watermark (J · scroll for size · ⌥-scroll for opacity · ⌥-click to turn off)";
 "对齐底层应用窗口（⌥+点击导出独立透明阴影窗口）" = "Snap to the window underneath (⌥-click to export it with a transparent shadow)";
-"识别到二维码链接：%@" = "QR code link: %@";
-"识别到二维码/条码：%@" = "QR code / barcode: %@";
-"复制码值 ›" = "Copy Code ›";
 "✓ 已复制二维码/条码内容" = "✓ Copied the code content";
 "当前位置下方未检测到独立应用窗口" = "No app window found under the pointer";
 "已对齐窗口：%@（⌥+点击可直出透明阴影图）" = "Snapped to %@ (⌥-click to export with a transparent shadow)";
@@ -1379,8 +1375,6 @@
 "请先框选需要智能打码的区域" = "Select the area to redact first";
 "选区内未检测到 API Key、邮箱、手机号、身份证或 IP" = "No API keys, emails, phone numbers, ID numbers or IPs found in the selection";
 "✓ 已一键遮盖 %@ 处隐私敏感信息（可按 ⌘Z 撤回）" = "✓ Redacted %@ item(s) of sensitive info (⌘Z to undo)";
-"关闭发光边 (0%)" = "Turn off glow (0%)";
-"左右拖拽或滚轮调节发光边强度（0%–100%）" = "Drag or scroll to set the glow (0%–100%)";
 "归零圆角 (0%)" = "Reset radius (0%)";
 "左右拖拽或滚轮调节圆角比例（100% 为胶囊/正圆）" = "Drag or scroll to set the corner radius (100% is a pill / circle)";
 
@@ -1443,7 +1437,6 @@
 "全尺寸大图预览" = "View Full Size";
 "松手即可加入拼图素材" = "Drop to add to the collage";
 "大图" = "Zoom";
-"另有 +%@ 页（导出包含全部）" = "+%@ more pages (all are exported)";
 "拖入图片 · ⌘V 粘贴 · 点击下方加图" = "Drag images here · ⌘V to paste · or click Add below";
 "%@ · %@×%@\n单击看大图 · 左下 ✎ 编辑/裁剪 · 拖拽换序 · 右键更多" = "%@ · %@×%@\nClick to view · ✎ bottom left to edit/crop · Drag to reorder · Right-click for more";
 "编辑 / 裁剪 / 标注此图…" = "Edit / Crop / Annotate…";
@@ -1451,7 +1444,6 @@
 "水平镜像翻转" = "Flip Horizontally";
 "还原初始原图" = "Revert to Original";
 "从列表中移除" = "Remove";
-"页码" = "Page No.";
 "角标" = "Badge";
 
 /* Collage/CollageControls.swift */
@@ -1496,9 +1488,6 @@
 "紧贴" = "Tight";
 "适中" = "Normal";
 "展示" = "Wide";
-"拼图与 PDF" = "Collage & PDF";
-"拼成一图" = "Collage";
-"多页 PDF" = "PDF Pages";
 "粘贴剪贴板图片或文件 (⌘V)" = "Paste an image or file from the clipboard (⌘V)";
 "最近" = "Recent";
 "从最近截图中挑选添加" = "Add from recent screenshots";
@@ -1511,16 +1500,8 @@
 "4 列" = "4 cols";
 "留白与圆角" = "Spacing";
 "无法打开快速查看" = "Couldn't open Quick Look";
-"原图大小" = "Image size";
-"统一页宽" = "Uniform width";
-"统一页宽会缩放图片。原图大小按 1 像素对应 1 PDF 点分页，另加边距和页码。A4 / Letter 适合打印。" = "Uniform width scales the images. Image size uses one PDF point per pixel, plus margins and space for page numbers. Choose A4 or Letter for printing.";
-"方向" = "Orientation";
 "更多颜色" = "More Colors";
 "更多颜色：色盘、#HEX、渐变与吸色" = "More colors: color wheel, #HEX, gradients and eyedropper";
-"横版" = "Landscape";
-"竖版" = "Portrait";
-"纸张" = "Paper";
-"自动：横图用横版纸、竖图用竖版纸" = "Auto: landscape paper for wide images, portrait for tall ones";
 "缩放" = "Scale";
 "%@×" = "%@×";
 "导出 %@ × %@ px" = "Export %@ × %@ px";
@@ -1529,8 +1510,6 @@
 "样式" = "Style";
 "角标与水印" = "Badges & Watermark";
 "导出" = "Export";
-"页面" = "Page";
-"页码与水印" = "Page Numbers & Watermark";
 "布局、留白、底色、角标和导出尺寸恢复默认，水印文字保留" = "Resets layout, spacing, fill, badges and export size to their defaults; the watermark text is kept";
 "间距" = "Gap";
 "边距" = "Margin";
@@ -1546,18 +1525,15 @@
 "无" = "None";
 "序号" = "Steps";
 "对比" = "Compare";
-"第N页" = "Page N";
 "水印" = "Watermark";
 "关" = "Off";
 "角落" = "Corner";
 "平铺" = "Tiled";
 "水印文字（留空默认 MSnip）" = "Watermark (default: MSnip)";
-"点击底部缩略图左下角 ✎ 可在窗内直接裁剪/打码单页；页码与水印以原生矢量写入。" = "Click ✎ on a thumbnail below to crop or redact that page. Page numbers and watermarks are written as vectors.";
 "复制拼图 (⌘C)" = "Copy Collage (⌘C)";
 "直接在当前窗口内对合成拼图画箭头/红框/裁剪/打码" = "Draw arrows and boxes, crop or redact the collage in this window";
 "将合成拼图贴到桌面" = "Pin the collage to the desktop";
 "保存高清拼图文件 (⌘S)" = "Save the collage (⌘S)";
-"导出多页 PDF… (⌘S)" = "Export PDF… (⌘S)";
 "已标注拼图预览" = "Annotated collage";
 "%@拼图预览" = "%@ collage";
 "网页图片" = "Web image";
@@ -1569,10 +1545,6 @@
 "取消" = "Cancel";
 "暂无最近截图" = "No recent screenshots";
 "拼图合成失败" = "Failed to create the collage";
-"MSnip-合并文档-%@.pdf" = "MSnip-Merged-%@.pdf";
-"✓ 已合并导出 %@ 页 PDF 文档" = "✓ Exported a %@-page PDF";
-"导出 PDF 失败" = "Failed to export the PDF";
-"共 %@ 页 · 原图无损" = "%@ page(s) · Original quality";
 "%@ 张 · %@×%@ · 已标注" = "%@ images · %@×%@ · Annotated";
 "%@ 张 · %@×%@" = "%@ images · %@×%@";
 
@@ -1604,7 +1576,6 @@
 "深炭" = "Charcoal";
 "极光渐变" = "Aurora";
 "透明" = "Transparent";
-"第 %@ 页" = "Page %@";
 "落日珊瑚" = "Coral Sunset";
 "薄荷青空" = "Mint Sky";
 "破晓微光" = "Dawn";
@@ -1837,3 +1808,24 @@
 "魔搭社区" = "ModelScope";
 "魔搭社区 ModelScope" = "ModelScope";
 "本地 MLX / vLLM" = "Local MLX / vLLM";
+/* 二维码识别与截图快捷水印 */
+"检测到 %@ 个二维码 / 条形码" = "Found %@ QR / barcode(s)";
+"复制链接" = "Copy Link";
+"复制密码" = "Copy Password";
+"复制全部码值" = "Copy All Codes";
+"✓ 已复制二维码链接" = "✓ Copied the QR link";
+"✓ 已复制 Wi-Fi 密码" = "✓ Copied the Wi-Fi password";
+"✓ 已复制全部 %@ 项二维码内容" = "✓ Copied all %@ code(s)";
+"写邮件" = "Email";
+"呼叫" = "Call";
+"Wi-Fi · %@（密码 %@）" = "Wi-Fi · %@ (Pass: %@)";
+"Wi-Fi · %@（无密码）" = "Wi-Fi · %@ (Open)";
+"网络：%@" = "Network: %@";
+"密码：%@" = "Password: %@";
+"暂时隐藏二维码提示" = "Hide QR banner for this selection";
+"快捷水印面板（配 ⌥ 关闭）" = "Quick watermark panel (⌥ to turn off)";
+"加日期" = "Date";
+"在水印文案末尾自动附加今天日期" = "Append today's date to the watermark text";
+"拖拽或滚轮调节水印大小（50%–220%）" = "Drag or scroll to adjust watermark size (50%–220%)";
+"拖拽或滚轮调节水印透明度" = "Drag or scroll to adjust watermark opacity";
+"输入水印文字（默认 MSnip）" = "Watermark text (default: MSnip)";

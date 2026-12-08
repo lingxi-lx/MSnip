@@ -4,8 +4,9 @@ import Foundation
 import MSnipCore
 
 /// 检查更新与应用内一键更新：
-/// - 仅在打开设置面板（或点击设置窗左上角版本号）时向 GitHub 查询最新正式版，平时后台不联网；
-/// - 非 Homebrew 且安装路径可写时，点击更新直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
+/// - 仅在打开设置面板、点击设置窗左上角版本号，或展开状态栏菜单且距上次检查超过 10 分钟时向 GitHub 查询最新正式版，平时常驻待机不联网；
+/// - 点击更新前若缓存已超出 30 秒，会先轻量核对一次 `releases/latest`，确保连续发版后直接下载并安装最新版本；
+/// - 非 Homebrew 且安装路径可写时，直接在应用内下载当前芯片安装包，完成 SHA-256 / 签名 / 架构校验后原子替换并重启，免去手动下载与 `xattr`。
 @MainActor
 final class UpdateChecker {
     enum Outcome {
@@ -22,6 +23,8 @@ final class UpdateChecker {
     let currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private let defaults = UserDefaults.standard
     private var isChecking = false
+    private var isResolvingBeforeInstall = false
+    private var lastAttemptAt: Date?
     private var downloadSessionToken: UInt64 = 0
     private var isDownloadingPhase = false
     private var lastProgressFraction: Double = 0.02
@@ -36,7 +39,13 @@ final class UpdateChecker {
         static let latestAssetSize = "MSnipUpdateLatestAssetSize"
         static let latestNotes = "MSnipUpdateLatestNotes"
         static let latestNotesChecked = "MSnipUpdateLatestNotesChecked"
+        static let lastCheckedAt = "MSnipUpdateLastCheckedAt"
         static let etag = "MSnipUpdateETag"
+    }
+
+    private var lastCheckedDate: Date? {
+        let ts = defaults.double(forKey: Key.lastCheckedAt)
+        return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }
 
     /// 用 Homebrew 安装的，更新时提示 `brew upgrade` 而不是绕过 Cask 覆盖应用
@@ -52,7 +61,19 @@ final class UpdateChecker {
 
     /// 打开设置面板时静默检查一次；无弹窗打扰，发现新版本后直接点亮设置窗左上角版本胶囊与菜单入口
     func checkSilently() {
-        guard currentVersion != nil else { return }
+        guard currentVersion != nil, !isInstalling else { return }
+        check(userInitiated: false)
+    }
+
+    /// 展开状态栏菜单时按冷却间隔静默刷新（复用 ETag，无更新返回 304 不占限额；离线时 60 秒内不重试）
+    func checkSilentlyFromMenu() {
+        guard currentVersion != nil, !isInstalling else { return }
+        let now = Date()
+        if let lastAttemptAt {
+            let sinceAttempt = now.timeIntervalSince(lastAttemptAt)
+            if sinceAttempt >= 0 && sinceAttempt < 60 { return }
+        }
+        guard UpdateCheck.isDue(lastCheck: lastCheckedDate, now: now, interval: UpdateCheck.menuRefreshInterval) else { return }
         check(userInitiated: false)
     }
 
@@ -70,6 +91,7 @@ final class UpdateChecker {
         guard !isChecking else { return }
         guard let currentVersion else { finish(.failed); return }
         isChecking = true
+        lastAttemptAt = Date()
 
         var request = URLRequest(url: UpdateCheck.latestReleaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -111,52 +133,85 @@ final class UpdateChecker {
         }
     }
 
-    /// 统一更新入口：直接下载版可写时执行应用内一键更新，Homebrew 或受限路径自动回退发布页
+    /// 统一更新入口：点击更新前若缓存超过新鲜期先核对一次 `releases/latest` 防止安装过时包；直接下载版可写时原地原子替换，Homebrew 或受限路径回退发布页
     func performUpdate(for target: ReleaseInfo? = nil) {
-        let release = target ?? available
         if Self.installedViaHomebrew {
             openReleasePage()
             return
         }
-        guard let release else {
-            openReleasePage()
-            return
-        }
         if isInstalling {
-            if isDownloadingPhase {
-                ToastHUD.showProgress(
-                    message: L("正在下载 MSnip %@…", release.version.description),
-                    subtitle: L("正在下载更新，请稍候…"),
-                    progress: lastProgressFraction
-                )
-            } else {
-                ToastHUD.showProgress(
-                    message: L("正在校验并安装 MSnip %@…", release.version.description),
-                    subtitle: L("完成后将自动校验并重启"),
-                    progress: 1.0
-                )
+            if let release = target ?? available {
+                if isDownloadingPhase {
+                    ToastHUD.showProgress(
+                        message: L("正在下载 MSnip %@…", release.version.description),
+                        subtitle: L("正在下载更新，请稍候…"),
+                        progress: lastProgressFraction
+                    )
+                } else {
+                    ToastHUD.showProgress(
+                        message: L("正在校验并安装 MSnip %@…", release.version.description),
+                        subtitle: L("完成后将自动校验并重启"),
+                        progress: 1.0
+                    )
+                }
             }
             return
         }
+        let fallback = target ?? available
+        let isFresh = !UpdateCheck.isDue(lastCheck: lastCheckedDate, now: Date(), interval: UpdateCheck.preInstallFreshnessWindow)
+        if let explicit = target {
+            executeUpdate(for: explicit)
+            return
+        }
+        if isFresh, let fallback {
+            executeUpdate(for: fallback)
+            return
+        }
+        guard !isResolvingBeforeInstall else { return }
+        isResolvingBeforeInstall = true
+        ToastHUD.show(message: L("正在检查更新…"))
+        check(userInitiated: true) { [weak self] outcome in
+            guard let self else { return }
+            self.isResolvingBeforeInstall = false
+            switch outcome {
+            case .available(let latest):
+                self.executeUpdate(for: latest)
+            case .upToDate:
+                ToastHUD.show(message: L("✓ 已是最新版本（%@）", self.currentVersion ?? "-"))
+            case .failed:
+                if let fallback {
+                    self.executeUpdate(for: fallback)
+                } else {
+                    ToastHUD.show(message: L("检查更新失败，请检查网络后重试"))
+                }
+            }
+        }
+    }
+
+    private func executeUpdate(for release: ReleaseInfo) {
         guard let asset = release.asset else {
-            openReleasePage()
+            openReleasePage(for: release)
             return
         }
         guard canInstallInPlace(for: release) else {
             ToastHUD.show(message: L("当前安装位置无法自动覆盖，已打开发布页"))
-            openReleasePage()
+            openReleasePage(for: release)
             return
         }
         installInPlace(release: release, asset: asset)
     }
 
     /// 打开发布页；Homebrew 安装的同时把升级命令复制到剪贴板
-    func openReleasePage() {
+    func openReleasePage(for release: ReleaseInfo? = nil) {
         if Self.installedViaHomebrew {
             ClipboardAndSave.copyText(Self.homebrewUpgradeCommand)
             ToastHUD.show(message: L("已复制更新命令，粘贴到终端运行"), subtitle: Self.homebrewUpgradeCommand)
+            NSWorkspace.shared.open(UpdateCheck.releasesPage)
+            return
         }
-        NSWorkspace.shared.open(available?.pageURL ?? UpdateCheck.releasesPage)
+        let isFresh = !UpdateCheck.isDue(lastCheck: lastCheckedDate, now: Date(), interval: UpdateCheck.menuRefreshInterval)
+        let targetURL = release?.pageURL ?? (isFresh ? available?.pageURL : nil) ?? UpdateCheck.releasesPage
+        NSWorkspace.shared.open(targetURL)
     }
 
     // MARK: - In-App Download, Verify & Atomic Replace
@@ -416,9 +471,14 @@ final class UpdateChecker {
             }
         }
         switch outcome {
-        case .available(let release): setAvailable(release)
-        case .upToDate:               setAvailable(nil)
-        case .failed:                 break
+        case .available(let release):
+            defaults.set(Date().timeIntervalSince1970, forKey: Key.lastCheckedAt)
+            setAvailable(release)
+        case .upToDate:
+            defaults.set(Date().timeIntervalSince1970, forKey: Key.lastCheckedAt)
+            setAvailable(nil)
+        case .failed:
+            break
         }
         let completions = pendingCompletions
         pendingCompletions = []
@@ -437,6 +497,7 @@ final class UpdateChecker {
         defaults.removeObject(forKey: Key.latestPage)
         defaults.removeObject(forKey: Key.latestNotes)
         defaults.removeObject(forKey: Key.latestNotesChecked)
+        defaults.removeObject(forKey: Key.lastCheckedAt)
         defaults.removeObject(forKey: Key.etag)
         clearCachedAsset()
     }

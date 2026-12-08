@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import Foundation
 
-/// 全局可配置的 14 项系统级热键动作（默认已绑定动作排在前面形成 F1–F10 / ⌃1–⌃0 连续序列，其余动作置于底部）
+/// 全局可配置的 15 项系统级热键动作（默认已绑定动作排在前面形成 F1–F10 / ⌃1–⌃0 连续序列，其余动作置于底部）
 public enum GlobalHotKeyAction: String, CaseIterable, Codable, Sendable {
     case capture           = "capture"
     case pin               = "pin"
@@ -207,7 +207,7 @@ public enum HotKeyPreset: String, CaseIterable, Codable, Sendable {
         case (.ctrlCmd, .pin):               return KeyCombo(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: cc)
         case (.ctrlCmd, .fullScreenCapture): return KeyCombo(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: cc)
         case (.ctrlCmd, .textTranslate):     return KeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: cc)
-        case (.ctrlCmd, .translateReplace):  return KeyCombo(keyCode: UInt32(kVK_ANSI_X), carbonModifiers: cc | sh)
+        case (.ctrlCmd, .translateReplace):  return KeyCombo(keyCode: UInt32(kVK_ANSI_Z), carbonModifiers: cc)
         case (.ctrlCmd, .translate):         return KeyCombo(keyCode: UInt32(kVK_ANSI_D), carbonModifiers: cc)
         case (.ctrlCmd, .ocr):               return KeyCombo(keyCode: UInt32(kVK_ANSI_E), carbonModifiers: cc)
         case (.ctrlCmd, .record):            return KeyCombo(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: cc)
@@ -235,11 +235,11 @@ public enum CanvasActionGroup: Int, CaseIterable, Sendable {
     }
 }
 
-/// 截图画布内全部 25 项可自由重绑定的单键动作（中英文输入法通用，冲突自动互换）
+/// 截图画布内全部 26 项可自由重绑定的单键动作（中英文输入法通用，冲突自动互换）
 public enum CanvasAction: String, CaseIterable, Codable, Sendable {
     case copy, quickSave, pin, ocr, translate, longShot, record, cancel
     case rect, arrow, pen, text, step, mosaic, eraser, textCapsule
-    case cornerRadius, backdropOrCoord, snapWindow, caliper, eyedropper, copyCoord, toggleMagnifier, toggleTips, toggleAutoSnap
+    case cornerRadius, backdropOrCoord, watermark, snapWindow, caliper, eyedropper, copyCoord, toggleMagnifier, toggleTips, toggleAutoSnap
 
     public var group: CanvasActionGroup {
         switch self {
@@ -247,7 +247,7 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
             return .outputAndModes
         case .rect, .arrow, .pen, .text, .step, .mosaic, .eraser, .textCapsule:
             return .annotationTools
-        case .cornerRadius, .backdropOrCoord, .snapWindow, .caliper, .eyedropper, .copyCoord, .toggleMagnifier, .toggleTips, .toggleAutoSnap:
+        case .cornerRadius, .backdropOrCoord, .watermark, .snapWindow, .caliper, .eyedropper, .copyCoord, .toggleMagnifier, .toggleTips, .toggleAutoSnap:
             return .inspectionAndAppearance
         }
     }
@@ -258,9 +258,9 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
         case .translate: return "y";       case .longShot: return "l";        case .record: return "v";       case .cancel: return "q"
         case .rect: return "r";            case .arrow: return "a";           case .pen: return "d";          case .text: return "w"
         case .step: return "n";            case .mosaic: return "m";          case .eraser: return "e";       case .textCapsule: return "k"
-        case .cornerRadius: return "b";    case .backdropOrCoord: return "g"; case .snapWindow: return "f";   case .caliper: return "z"
-        case .eyedropper: return "i";      case .copyCoord: return "x";       case .toggleMagnifier: return "o"; case .toggleTips: return "h"
-        case .toggleAutoSnap: return "u"
+        case .cornerRadius: return "b";    case .backdropOrCoord: return "g"; case .watermark: return "j";    case .snapWindow: return "f"
+        case .caliper: return "z";         case .eyedropper: return "i";      case .copyCoord: return "x";    case .toggleMagnifier: return "o"
+        case .toggleTips: return "h";      case .toggleAutoSnap: return "u"
         }
     }
 
@@ -283,7 +283,8 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
         case .eraser: return L("橡皮擦 / 恢复上次选区")
         case .textCapsule: return L("切换文字胶囊底色")
         case .cornerRadius: return L("圆角裁切滑块（配 ⌥ 重置）")
-        case .backdropOrCoord: return L("发光边强度滑块 / 切换相对坐标")
+        case .backdropOrCoord: return L("切换相对坐标")
+        case .watermark: return L("快捷水印面板（配 ⌥ 关闭）")
         case .snapWindow: return L("对齐底层窗口（配 ⌥ 抓独立窗口）")
         case .caliper: return L("像素卡尺四向测距")
         case .eyedropper: return L("画笔吸管取色")
@@ -300,9 +301,9 @@ public enum CanvasAction: String, CaseIterable, Codable, Sendable {
         case .translate: return "character.bubble"; case .longShot: return "scissors";          case .record: return "video";        case .cancel: return "xmark.circle"
         case .rect: return "rectangle";        case .arrow: return "arrow.up.right";            case .pen: return "pencil";          case .text: return "character"
         case .step: return "1.circle";         case .mosaic: return "checkerboard.rectangle";   case .eraser: return "eraser";       case .textCapsule: return "capsule"
-        case .cornerRadius: return "app";      case .backdropOrCoord: return "sun.max"; case .snapWindow: return "macwindow"; case .caliper: return "ruler"
-        case .eyedropper: return "eyedropper"; case .copyCoord: return "scope";                 case .toggleMagnifier: return "magnifyingglass"; case .toggleTips: return "questionmark.circle"
-        case .toggleAutoSnap: return "rectangle.dashed"
+        case .cornerRadius: return "app";      case .backdropOrCoord: return "scope";           case .watermark: return "signature"; case .snapWindow: return "macwindow"
+        case .caliper: return "ruler";         case .eyedropper: return "eyedropper";           case .copyCoord: return "scope";     case .toggleMagnifier: return "magnifyingglass"
+        case .toggleTips: return "questionmark.circle"; case .toggleAutoSnap: return "rectangle.dashed"
         }
     }
 

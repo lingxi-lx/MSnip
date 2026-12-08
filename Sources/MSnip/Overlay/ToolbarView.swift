@@ -16,7 +16,6 @@ final class ToolbarView: NSView {
         case clearAnnotations
         case autoRedact
         case cycleCornerRadius
-        case cycleBackdrop
         case captureWindow
         case ocr(optionHeld: Bool)
         case recognizeLatex

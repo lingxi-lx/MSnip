@@ -114,9 +114,16 @@ enum VisionTextExtractor {
         }
     }
 
-    /// 轻量后台二维码/条形码快速扫描（优先走独立 Vision 子进程，主进程零神经网络内存驻留）
+    /// 轻量后台二维码/条形码快速扫描（返回归一化位置框与类型，优先走独立 Vision 子进程，主进程零神经网络内存驻留）
+    static func detectBarcodeItemsOffMain(cgImage: CGImage) async -> [DetectedBarcode] {
+        let resp = await VisionWorkerClient.shared.request(op: .barcodes, image: cgImage)
+        if !resp.barcodeItems.isEmpty { return resp.barcodeItems }
+        return resp.barcodes.map { DetectedBarcode(payload: $0) }
+    }
+
+    /// 轻量后台二维码/条形码快速扫描（仅载荷字符串，兼容既有调用方）
     static func detectBarcodesOffMain(cgImage: CGImage) async -> [String] {
-        (await VisionWorkerClient.shared.request(op: .barcodes, image: cgImage)).barcodes
+        (await detectBarcodeItemsOffMain(cgImage: cgImage)).map(\.payload)
     }
 
     /// 离线扫描选区中的隐私敏感子串（API Key / 邮箱 / 手机号 / 身份证 / IP / 银行卡），返回精确局部归一化边界框（左下角 `0..1`）。
@@ -208,24 +215,26 @@ enum VisionTextExtractor {
             let (obs, _) = runAccurateVisionOCRInProcess(cgImage: cgImage, exactCodeMode: false, detectBarcodes: false)
             return VisionWorkerResponse(observations: obs)
         case .barcodes:
-            return VisionWorkerResponse(barcodes: runDetectBarcodesInProcess(cgImage: cgImage))
+            return VisionWorkerResponse(barcodeItems: runDetectBarcodesInProcess(cgImage: cgImage))
         case .sensitiveBoxes:
             return VisionWorkerResponse(sensitiveBoxes: runDetectSensitiveBoxesInProcess(cgImage: cgImage))
         }
     }
 
-    private static func runDetectBarcodesInProcess(cgImage: CGImage) -> [String] {
+    private static func runDetectBarcodesInProcess(cgImage: CGImage) -> [DetectedBarcode] {
         let req = VNDetectBarcodesRequest()
         req.symbologies = supportedBarcodes
         try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([req])
-        var payloads: [String] = []
-        for item in req.results ?? [] {
-            if let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !s.isEmpty, !payloads.contains(s) {
-                payloads.append(s)
-            }
+        let rawItems: [DetectedBarcode] = (req.results ?? []).compactMap { item in
+            guard let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !s.isEmpty else { return nil }
+            return DetectedBarcode(
+                payload: s,
+                box: item.boundingBox,
+                isQRCode: item.symbology == .qr
+            )
         }
-        return payloads
+        return DetectedBarcode.deduplicated(rawItems)
     }
 
     private static func runDetectSensitiveBoxesInProcess(cgImage: CGImage) -> [CGRect] {

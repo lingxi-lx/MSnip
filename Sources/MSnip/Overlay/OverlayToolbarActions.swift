@@ -52,8 +52,6 @@ extension OverlayView {
             performAutoRedactSensitiveText()
         case .cycleCornerRadius:
             toggleCornerRadiusSlider()
-        case .cycleBackdrop:
-            toggleGlowSlider()
         case .captureWindow:
             if NSEvent.modifierFlags.contains(.option) {
                 captureCurrentWindowAndFinish(pin: false)
@@ -176,8 +174,6 @@ extension OverlayView {
             activeSideSlider = nil
             isSaveMenuVisible = false
             cornerRadiusRatio = 0
-            glowStrength = 0
-            didAdjustGlow = false
             backdropStyle = .none
         }
         toolbar.isRecordingMode = enabled
@@ -270,15 +266,14 @@ extension OverlayView {
 
 // MARK: - 选区圆角调节滑条
 
-/// 选区右侧滑块模式（圆角比例 / 发光边强度）
+/// 选区右侧悬浮面板模式（圆角比例 / 快捷水印）
 enum OverlaySideSliderMode: Equatable {
     case corner
-    case glow
+    case watermark
 }
 
-/// 选区右侧进度条悬浮胶囊（供圆角比例与发光边强度共用：支持点击跳转、丝滑拖拽 0%~100%、滚轮微调与一键归零）
+/// 选区右侧圆角比例悬浮胶囊（支持点击跳转、丝滑拖拽 0%~100%、滚轮微调与一键归零）
 final class OverlayCornerSliderView: NSView {
-    var mode: OverlaySideSliderMode = .corner { didSet { needsDisplay = true } }
     var ratio: CGFloat = 0 {
         didSet {
             let clamped = min(1.0, max(0.0, ratio))
@@ -345,9 +340,7 @@ final class OverlayCornerSliderView: NSView {
         let onTrack = !onReset && bounds.contains(p)
         if hoveredReset != onReset { hoveredReset = onReset }
         if hoveredTrack != onTrack { hoveredTrack = onTrack }
-        let tip: String = (mode == .glow)
-            ? (onReset ? L("关闭发光边 (0%)") : L("左右拖拽或滚轮调节发光边强度（0%–100%）"))
-            : (onReset ? L("归零圆角 (0%)") : L("左右拖拽或滚轮调节圆角比例（100% 为胶囊/正圆）"))
+        let tip: String = onReset ? L("归零圆角 (0%)") : L("左右拖拽或滚轮调节圆角比例（100% 为胶囊/正圆）")
         FloatingTooltipHUD.show(tip, anchorRectInView: onReset ? resetRect : bounds, of: self)
     }
 
@@ -492,14 +485,14 @@ extension OverlayView {
         sidePills.onAction = { [weak self] act in
             guard let self else { return }
             switch act {
-            case .cycleCorner(let opt): self.toggleCornerRadiusSlider(resetOnly: opt)
-            case .toggleGlow(let opt):  self.toggleGlowSlider(resetOnly: opt)
+            case .cycleCorner(let opt):     self.toggleCornerRadiusSlider(resetOnly: opt)
+            case .toggleWatermark(let opt): self.toggleWatermarkPanel(resetOnly: opt)
             case .snapWindow(let opt):
                 if opt { self.captureCurrentWindowAndFinish(pin: false) }
                 else { self.snapSelectionToUnderlyingWindow() }
             }
         }
-        sidePills.onScrollAdjust = { [weak self] slotIdx, delta in
+        sidePills.onScrollAdjust = { [weak self] slotIdx, delta, optHeld in
             guard let self else { return }
             if slotIdx == 0 {
                 if self.selection == nil, let snap = self.hoveredAutoRect { self.selection = snap }
@@ -508,18 +501,82 @@ extension OverlayView {
                 self.updateToolbarLayout()
             } else if slotIdx == 1 {
                 if self.selection == nil, let snap = self.hoveredAutoRect { self.selection = snap }
-                self.activeSideSlider = .glow
-                let base = self.didAdjustGlow ? self.glowStrength : self.defaultPinGlowStrength
-                self.applyGlowStrength(min(1.0, max(0.0, base + delta)))
+                if self.activeWatermarkStyle == .none { self.activeWatermarkStyle = self.watermarkConfig.preferredStyle }
+                if optHeld {
+                    self.watermarkConfig.opacity = CaptureWatermarkConfig.clampedOpacity(self.watermarkConfig.opacity + delta)
+                } else {
+                    self.watermarkConfig.sizeScale = CaptureWatermarkConfig.clampedSizeScale(self.watermarkConfig.sizeScale + delta * 2.0)
+                }
+                self.onWatermarkConfigChanged?(self.watermarkConfig)
                 self.updateToolbarLayout()
+                self.needsDisplay = true
             }
         }
 
         cornerSlider.isHidden = true
         cornerSlider.onRatioChanged = { [weak self] r in
+            self?.cornerRadiusRatio = r
+        }
+
+        watermarkPanel.isHidden = true
+        watermarkPanel.onStyleChanged = { [weak self] st in
             guard let self else { return }
-            if self.activeSideSlider == .glow { self.applyGlowStrength(r) }
-            else { self.cornerRadiusRatio = r }
+            self.activeWatermarkStyle = st
+            if st != .none {
+                self.watermarkConfig.preferredStyle = st
+                self.onWatermarkConfigChanged?(self.watermarkConfig)
+            }
+            self.updateToolbarLayout()
+            self.needsDisplay = true
+        }
+        watermarkPanel.onTextChanged = { [weak self] txt in
+            guard let self else { return }
+            self.watermarkConfig.text = txt
+            if self.activeWatermarkStyle == .none && !txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                self.activeWatermarkStyle = self.watermarkConfig.preferredStyle
+                self.watermarkPanel.activeStyle = self.activeWatermarkStyle
+            }
+            self.onWatermarkConfigChanged?(self.watermarkConfig)
+            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
+            self.needsDisplay = true
+        }
+        watermarkPanel.onSizeScaleChanged = { [weak self] sz in
+            guard let self else { return }
+            self.watermarkConfig.sizeScale = sz
+            if self.activeWatermarkStyle == .none {
+                self.activeWatermarkStyle = self.watermarkConfig.preferredStyle
+                self.watermarkPanel.activeStyle = self.activeWatermarkStyle
+            }
+            self.onWatermarkConfigChanged?(self.watermarkConfig)
+            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
+            self.needsDisplay = true
+        }
+        watermarkPanel.onOpacityChanged = { [weak self] op in
+            guard let self else { return }
+            self.watermarkConfig.opacity = op
+            if self.activeWatermarkStyle == .none {
+                self.activeWatermarkStyle = self.watermarkConfig.preferredStyle
+                self.watermarkPanel.activeStyle = self.activeWatermarkStyle
+            }
+            self.onWatermarkConfigChanged?(self.watermarkConfig)
+            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
+            self.needsDisplay = true
+        }
+        watermarkPanel.onIncludeDateChanged = { [weak self] on in
+            guard let self else { return }
+            self.watermarkConfig.includeDate = on
+            if on && self.activeWatermarkStyle == .none {
+                self.activeWatermarkStyle = self.watermarkConfig.preferredStyle
+                self.watermarkPanel.activeStyle = self.activeWatermarkStyle
+            }
+            self.onWatermarkConfigChanged?(self.watermarkConfig)
+            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
+            self.needsDisplay = true
+        }
+        watermarkPanel.onRequestClose = { [weak self] in
+            guard let self else { return }
+            if self.activeSideSlider == .watermark { self.activeSideSlider = nil }
+            self.updateToolbarLayout()
         }
 
         saveMenu.isHidden = true
@@ -540,11 +597,71 @@ extension OverlayView {
         addSubview(shortcutTipsView)
         addSubview(sidePills)
         addSubview(cornerSlider)
+        addSubview(watermarkPanel)
         addSubview(toolbar)
         addSubview(subbar)
         addSubview(saveMenu)
         addSubview(caliperView)
         addSubview(magnifierView)
+    }
+
+    /// 按需扩容并绑定第 `index` 个二维码原位气泡视图（始终置于工具栏与弹窗下方，避免遮挡操作面板）
+    func ensureQRBanner(at index: Int) -> OverlayQRBannerView {
+        while qrBanners.count <= index {
+            let idx = qrBanners.count
+            let banner = OverlayQRBannerView()
+            banner.isHidden = true
+            banner.onCopy = { parsed in
+                ClipboardAndSave.copyText(parsed.primaryCopyValue)
+                ToastHUD.show(
+                    message: parsed.copiedToastMessage,
+                    subtitle: OverlayQRBannerView.compactDisplayTitle(for: parsed),
+                    compact: true
+                )
+            }
+            banner.onOpen = { [weak self] parsed, url in
+                self?.onFinishOpenBarcodeURL?(parsed, url)
+            }
+            banner.onDismiss = { [weak self] in
+                guard let self else { return }
+                self.dismissedBarcodeIndices.insert(idx)
+                if self.hoveredBarcodeIndex == idx { self.hoveredBarcodeIndex = nil }
+                self.updateToolbarLayout()
+                self.needsDisplay = true
+            }
+            banner.onHoverChanged = { [weak self] hovering in
+                guard let self else { return }
+                let next = hovering ? idx : (self.hoveredBarcodeIndex == idx ? nil : self.hoveredBarcodeIndex)
+                if self.hoveredBarcodeIndex != next {
+                    self.hoveredBarcodeIndex = next
+                    self.needsDisplay = true
+                }
+            }
+            addSubview(banner, positioned: .below, relativeTo: toolbar)
+            qrBanners.append(banner)
+        }
+        return qrBanners[index]
+    }
+
+    func toggleWatermarkPanel(resetOnly: Bool = false) {
+        if selection == nil, let snap = hoveredAutoRect { selection = snap }
+        if resetOnly {
+            activeWatermarkStyle = .none
+            if activeSideSlider == .watermark { activeSideSlider = nil }
+            updateToolbarLayout()
+            needsDisplay = true
+            return
+        }
+        if activeWatermarkStyle == .none {
+            activeWatermarkStyle = watermarkConfig.preferredStyle
+            activeSideSlider = .watermark
+        } else if activeSideSlider != .watermark {
+            activeSideSlider = .watermark
+        } else {
+            activeSideSlider = nil
+        }
+        updateToolbarLayout()
+        needsDisplay = true
     }
 
     func toggleCornerRadiusSlider(resetOnly: Bool = false) {
@@ -553,28 +670,5 @@ extension OverlayView {
         if activeSideSlider != .corner { activeSideSlider = .corner; if cornerRadiusRatio < 0.01 { cornerRadiusRatio = 0.16 } }
         else { activeSideSlider = nil }
         updateToolbarLayout()
-    }
-
-    func toggleGlowSlider(resetOnly: Bool = false) {
-        if selection == nil, let snap = hoveredAutoRect { selection = snap }
-        if resetOnly {
-            applyGlowStrength(0)
-            if activeSideSlider == .glow { activeSideSlider = nil }
-            updateToolbarLayout(); return
-        }
-        if activeSideSlider != .glow {
-            activeSideSlider = .glow
-            if !didAdjustGlow && glowStrength < 0.01 { applyGlowStrength(max(0.20, defaultPinGlowStrength)) }
-        } else { activeSideSlider = nil }
-        updateToolbarLayout()
-    }
-
-    /// 截图选框右侧的发光边滑条与「设置 → 贴图默认发光边」及桌面贴图实时双向同步（含归零 0%）
-    func applyGlowStrength(_ raw: CGFloat) {
-        let clamped = min(1.0, max(0.0, raw))
-        didAdjustGlow = true
-        glowStrength = clamped
-        defaultPinGlowStrength = clamped
-        onGlowStrengthChanged?(clamped)
     }
 }

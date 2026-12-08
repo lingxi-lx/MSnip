@@ -51,12 +51,8 @@ public struct CollageOptions: Equatable, Codable, Sendable {
     public var badge: CollageBadgeStyle
     public var watermark: CollageWatermarkStyle
     public var watermarkText: String
-    public var pdfPageNumber: CollagePDFPageNumberStyle
     /// 导出时的等比缩放倍数（0.25–2，nil 为 1×）。可选类型，旧配置里没有这个键也能正常读取
     public var exportScale: Double?
-    /// 多页 PDF 的纸张与方向（nil 为统一页宽 / 自动）。可选类型，旧配置兼容
-    public var pdfPaper: CollagePDFPaper?
-    public var pdfOrientation: CollagePDFOrientation?
 
     public var effectiveSolidColor: RGBAColor? {
         (background == .transparent || background == .gradient) ? nil : (customBackgroundColor ?? background.rgbaColor)
@@ -76,102 +72,16 @@ public struct CollageOptions: Equatable, Codable, Sendable {
         background: CollageBackgroundStyle = .lightGray, customBackgroundColor: RGBAColor? = nil,
         gradientPreset: CollageGradientPreset = .aurora, scaleAlignment: CollageScaleAlignment = .uniformFill,
         aspectPreset: CollageAspectPreset = .auto, cardShadow: Bool = true, badge: CollageBadgeStyle = .none,
-        watermark: CollageWatermarkStyle = .none, watermarkText: String = "", pdfPageNumber: CollagePDFPageNumberStyle = .chinese,
-        exportScale: Double? = nil, pdfPaper: CollagePDFPaper? = nil, pdfOrientation: CollagePDFOrientation? = nil
+        watermark: CollageWatermarkStyle = .none, watermarkText: String = "",
+        exportScale: Double? = nil
     ) {
         self.layout = layout; self.gridColumns = min(4, max(2, gridColumns))
         self.gapPx = min(120, max(0, gapPx)); self.padPx = min(160, max(0, padPx))
         self.cornerRadiusPx = min(64, max(0, cornerRadiusPx))
         self.background = background; self.customBackgroundColor = customBackgroundColor; self.gradientPreset = gradientPreset
         self.scaleAlignment = scaleAlignment; self.aspectPreset = aspectPreset; self.cardShadow = cardShadow
-        self.badge = badge; self.watermark = watermark; self.watermarkText = watermarkText; self.pdfPageNumber = pdfPageNumber
+        self.badge = badge; self.watermark = watermark; self.watermarkText = watermarkText
         self.exportScale = exportScale.map { min(CollageExportSizing.maxScale, max(CollageExportSizing.minScale, $0)) }
-        self.pdfPaper = pdfPaper; self.pdfOrientation = pdfOrientation
-    }
-}
-
-/// 已发布配置的纸张值不能改：0 始终统一页宽，1、2 为 A4、Letter。
-public enum CollagePDFPaper: Int, CaseIterable, Codable, Sendable {
-    case uniformWidth = 0, imageSize = 3, a4 = 1, letter = 2
-
-    @available(*, deprecated, renamed: "uniformWidth")
-    public static let original = Self.uniformWidth
-
-    /// 固定纸张的竖版尺寸（点）。
-    public var portraitSize: CGSize? {
-        switch self {
-        case .uniformWidth, .imageSize: return nil
-        case .a4: return CGSize(width: 595.28, height: 841.89)
-        case .letter: return CGSize(width: 612, height: 792)
-        }
-    }
-
-    public var title: String {
-        switch self {
-        case .uniformWidth: return L("统一页宽")
-        case .imageSize: return L("原图大小")
-        case .a4: return "A4"
-        case .letter: return "Letter"
-        }
-    }
-}
-
-/// 固定纸张时的方向：自动按每页图片横竖选择
-public enum CollagePDFOrientation: Int, CaseIterable, Codable, Sendable {
-    case auto = 0, portrait = 1, landscape = 2
-}
-
-/// 导出和预览共用的实际纸张与图片矩形，PDF 左下原点、单位为点。
-public struct CollagePDFPageLayout {
-    public let pageSize: CGSize
-    public let imageRect: CGRect
-
-    public static func pages(for images: [CGImage], paper: CollagePDFPaper, orientation: CollagePDFOrientation,
-                             padPx: Int, pageNumber: CollagePDFPageNumberStyle) -> [Self] {
-        guard !images.isEmpty else { return [] }
-        let margin = CGFloat(max(0, padPx)) * 0.5
-        let footer: CGFloat = pageNumber == .none ? 0 : max(0, 18 - margin)
-        var uniformWidth: CGFloat = 0
-        if paper == .uniformWidth {
-            let widths = images.map { CGFloat($0.width) * 0.5 }.compactSorted()
-            uniformWidth = widths.count == 1 ? min(1200, max(320, widths[0])) : min(1120, max(595, widths[widths.count / 2]))
-        }
-        return images.map { image in
-            let pixels = CGSize(width: image.width, height: image.height)
-            if let fixed = paperSize(paper, orientation: orientation, imageSize: pixels) {
-                let points = CGSize(width: pixels.width * 0.5, height: pixels.height * 0.5)
-                return Self(pageSize: fixed, imageRect: imageRect(imageSize: points, page: fixed, margin: margin, footer: footer))
-            }
-            var size = pixels, contentHeight = pixels.height
-            if paper == .uniformWidth {
-                size = CGSize(width: uniformWidth, height: max(1, round(uniformWidth * pixels.height / pixels.width)))
-                contentHeight = max(120, size.height)
-            }
-            let page = CGSize(width: size.width + 2 * margin, height: contentHeight + 2 * margin + footer)
-            let origin = CGPoint(x: margin, y: margin + footer + round((contentHeight - size.height) * 0.5))
-            return Self(pageSize: page, imageRect: CGRect(origin: origin, size: size))
-        }
-    }
-
-    /// 固定纸张按方向返回尺寸，随图变化的版式返回 nil。
-    public static func paperSize(_ paper: CollagePDFPaper, orientation: CollagePDFOrientation, imageSize: CGSize) -> CGSize? {
-        guard let p = paper.portraitSize else { return nil }
-        let landscape: Bool
-        switch orientation {
-        case .portrait:  landscape = false
-        case .landscape: landscape = true
-        case .auto:      landscape = imageSize.width > imageSize.height
-        }
-        return landscape ? CGSize(width: p.height, height: p.width) : p
-    }
-
-    /// 图片在纸上的位置：留出四周边距与底部页码位置后等比放入并居中；
-    /// 只缩不放，最大就是传入的 `imageSize`（调用方传 Retina 截图在屏幕上的点尺寸），小图不会被拉大发糊
-    public static func imageRect(imageSize: CGSize, page: CGSize, margin: CGFloat, footer: CGFloat) -> CGRect {
-        let avail = CGRect(x: margin, y: margin + footer, width: max(1, page.width - margin * 2), height: max(1, page.height - margin * 2 - footer))
-        let s = min(1, avail.width / max(1, imageSize.width), avail.height / max(1, imageSize.height))
-        let w = imageSize.width * s, h = imageSize.height * s
-        return CGRect(x: avail.midX - w * 0.5, y: avail.midY - h * 0.5, width: w, height: h)
     }
 }
 
@@ -203,7 +113,7 @@ public enum CollageExportSizing {
     }
 }
 
-/// 纯 CoreGraphics 高清多图对比拼接与多页 PDF 合并器
+/// 纯 CoreGraphics 高清多图对比拼接器
 public enum ImageCollageStitcher {
     public static func stitch(
         images: [CGImage],
@@ -235,46 +145,6 @@ public enum ImageCollageStitcher {
         guard !valid.isEmpty else { return nil }
         let p = computePlacements(valid: valid, options: options, maxRefSide: max(120, maxRefSide))
         return (p.canvasW, p.canvasH)
-    }
-
-    @discardableResult
-    public static func exportMultiPagePDF(
-        images: [CGImage],
-        padPx: Int = 24,
-        background: CollageBackgroundStyle = .white,
-        customBackgroundColor: RGBAColor? = nil,
-        gradientPreset: CollageGradientPreset = .aurora,
-        watermark: CollageWatermarkStyle = .none,
-        watermarkText: String = "",
-        pageNumber: CollagePDFPageNumberStyle = .none,
-        paper: CollagePDFPaper = .uniformWidth,
-        orientation: CollagePDFOrientation = .auto,
-        to url: URL
-    ) -> Bool {
-        let valid = images.filter { $0.width >= 4 && $0.height >= 4 }
-        guard !valid.isEmpty else { return false }
-        var initialBox = CGRect(x: 0, y: 0, width: 612, height: 792)
-        guard let pdf = CGContext(url as CFURL, mediaBox: &initialBox, nil) else { return false }
-
-        let effectiveBg: CollageBackgroundStyle = (background == .transparent) ? .white : background
-        let isDark: Bool = (effectiveBg == .gradient)
-            ? gradientPreset.isDarkVisual
-            : ((customBackgroundColor ?? effectiveBg.rgbaColor)?.relativeLuminance ?? 1.0) < 0.42
-
-        let pages = CollagePDFPageLayout.pages(for: valid, paper: paper, orientation: orientation, padPx: padPx, pageNumber: pageNumber)
-        for (idx, page) in pages.enumerated() {
-            var pageBox = CGRect(origin: .zero, size: page.pageSize)
-            let boxData = Data(bytes: &pageBox, count: MemoryLayout<CGRect>.size) as CFData
-            pdf.beginPDFPage([kCGPDFContextMediaBox: boxData] as CFDictionary)
-            CollageOverlaysRenderer.drawBackground(style: effectiveBg, customColor: customBackgroundColor, gradientPreset: gradientPreset, in: pageBox, ctx: pdf)
-            pdf.interpolationQuality = .high
-            pdf.draw(valid[idx], in: page.imageRect)
-            CollageOverlaysRenderer.drawPDFPageNumber(index: idx, total: valid.count, style: pageNumber, pageRect: pageBox, isDarkBg: isDark, ctx: pdf)
-            CollageOverlaysRenderer.drawWatermark(text: watermarkText, style: watermark, canvasRect: pageBox, isDarkBg: isDark, ctx: pdf)
-            pdf.endPDFPage()
-        }
-        pdf.closePDF()
-        return FileManager.default.fileExists(atPath: url.path)
     }
 
     private static func stitchCore(images valid: [CGImage], options: CollageOptions, maxRefSide: Int) -> CGImage? {
@@ -443,25 +313,12 @@ public enum CollageBadgeStyle: Int, CaseIterable, Codable, Sendable {
     case none = 0, numbered = 1, beforeAfter = 2
 }
 
-/// 拼图与多页 PDF 水印模式（关闭 / 右下角微标 / 全图防盗斜向平铺）
+/// 拼图水印模式（关闭 / 右下角微标 / 全图防盗斜向平铺）
 public enum CollageWatermarkStyle: Int, CaseIterable, Codable, Sendable {
     case none = 0, corner = 1, tiled = 2
 }
 
-/// 多页 PDF 底部矢量页码样式
-public enum CollagePDFPageNumberStyle: Int, CaseIterable, Codable, Sendable {
-    case none = 0, fraction = 1, chinese = 2
-
-    public func label(index: Int, total: Int) -> String? {
-        switch self {
-        case .none:     return nil
-        case .fraction: return "\(index + 1) / \(total)"
-        case .chinese:  return L("第 %@ 页", index + 1)
-        }
-    }
-}
-
-/// 拼图与多页 PDF 的 5 款精选工作室渐变衬底
+/// 拼图的 5 款精选工作室渐变衬底
 public enum CollageGradientPreset: Int, CaseIterable, Codable, Sendable {
     case aurora = 0
     case sunset = 1
@@ -499,9 +356,9 @@ public enum CollageGradientPreset: Int, CaseIterable, Codable, Sendable {
     }
 }
 
-/// 拼图与多页 PDF 的纯 CoreGraphics + CoreText 特效绘制器（纯色/任意自定义色/多款渐变、步骤/对比角标、防盗水印、PDF 矢量页码）
+/// 拼图的纯 CoreGraphics + CoreText 特效绘制器（纯色/任意自定义色/多款渐变、步骤/对比角标、防盗水印）
 public enum CollageOverlaysRenderer {
-    /// 绘制画布或 PDF 单页背景（支持透明、任意自定义 `RGBAColor` 与 5 款渐变衬底）
+    /// 绘制画布背景（支持透明、任意自定义 `RGBAColor` 与 5 款渐变衬底）
     public static func drawBackground(
         style: CollageBackgroundStyle,
         customColor: RGBAColor? = nil,
@@ -582,29 +439,39 @@ public enum CollageOverlaysRenderer {
         ctx.restoreGState()
     }
 
-    /// 绘制自定义水印（角标模式：右下角双层对比微标；平铺模式：全图 -24° 防盗斜纹水印）
-    static func drawWatermark(text rawText: String, style: CollageWatermarkStyle, canvasRect: CGRect, isDarkBg: Bool, ctx: CGContext) {
+    /// 绘制自定义水印（角标模式：右下角双层对比微标；平铺模式：全图 -24° 防盗斜纹水印；`opacity` 控制强度，`sizeScale` 控制字号缩放）
+    public static func drawWatermark(
+        text rawText: String,
+        style: CollageWatermarkStyle,
+        canvasRect: CGRect,
+        isDarkBg: Bool,
+        opacity: CGFloat = 1.0,
+        sizeScale: CGFloat = 1.0,
+        ctx: CGContext
+    ) {
         guard style != .none else { return }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = trimmed.isEmpty ? "MSnip" : trimmed
         let ref = min(canvasRect.width, canvasRect.height)
+        let alphaScale = min(1.0, max(0.10, opacity))
+        let scaleMul = min(2.2, max(0.5, sizeScale))
 
         switch style {
         case .none: return
         case .corner:
-            let fontSize = min(24, max(10, round(ref * 0.030)))
-            let line = makeCTLine(text, fontSize: fontSize, bold: true, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92))
+            let fontSize = min(48, max(8, round(ref * 0.030 * scaleMul)))
+            let line = makeCTLine(text, fontSize: fontSize, bold: true, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92 * alphaScale))
             var asc: CGFloat = 0, desc: CGFloat = 0, lead: CGFloat = 0
             let tw = CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead))
-            let padX = max(9, round(fontSize * 0.6))
-            let pillH = max(20, round(asc + desc + fontSize * 0.52)), pillW = round(tw + padX * 2)
+            let padX = max(8, round(fontSize * 0.6))
+            let pillH = max(18, round(asc + desc + fontSize * 0.52)), pillW = round(tw + padX * 2)
             let margin = max(10, round(ref * 0.028))
             let pill = CGRect(x: canvasRect.maxX - margin - pillW, y: canvasRect.minY + margin, width: pillW, height: pillH)
             let path = CGPath(roundedRect: pill, cornerWidth: pillH * 0.48, cornerHeight: pillH * 0.48, transform: nil)
             ctx.saveGState()
-            ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.08, blue: 0.12, alpha: isDarkBg ? 0.58 : 0.48))
+            ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.08, blue: 0.12, alpha: (isDarkBg ? 0.58 : 0.48) * alphaScale))
             ctx.addPath(path); ctx.fillPath()
-            ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22))
+            ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22 * alphaScale))
             ctx.setLineWidth(0.8); ctx.addPath(path); ctx.strokePath()
             ctx.textMatrix = .identity
             ctx.textPosition = CGPoint(x: pill.midX - tw * 0.5, y: pill.midY - (asc - desc) * 0.5)
@@ -612,10 +479,10 @@ public enum CollageOverlaysRenderer {
             ctx.restoreGState()
 
         case .tiled:
-            let fontSize = min(28, max(12, round(ref * 0.042)))
+            let fontSize = min(64, max(9, round(ref * 0.042 * scaleMul)))
             let fg = isDarkBg
-                ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.19)
-                : CGColor(srgbRed: 0.10, green: 0.12, blue: 0.18, alpha: 0.16)
+                ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.24 * alphaScale)
+                : CGColor(srgbRed: 0.10, green: 0.12, blue: 0.18, alpha: 0.20 * alphaScale)
             let line = makeCTLine(text, fontSize: fontSize, bold: true, color: fg)
             var asc: CGFloat = 0, desc: CGFloat = 0, lead: CGFloat = 0
             let tw = max(32, CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead)))
@@ -636,22 +503,6 @@ public enum CollageOverlaysRenderer {
             }
             ctx.restoreGState()
         }
-    }
-
-    static func drawPDFPageNumber(index: Int, total: Int, style: CollagePDFPageNumberStyle, pageRect: CGRect, isDarkBg: Bool, ctx: CGContext) {
-        guard let label = style.label(index: index, total: total) else { return }
-        let fontSize = min(13, max(9.5, round(min(pageRect.width, pageRect.height) * 0.018)))
-        let fg = isDarkBg
-            ? CGColor(srgbRed: 0.92, green: 0.94, blue: 0.98, alpha: 0.78)
-            : CGColor(srgbRed: 0.24, green: 0.28, blue: 0.36, alpha: 0.76)
-        let line = makeCTLine(label, fontSize: fontSize, bold: false, color: fg)
-        var asc: CGFloat = 0, desc: CGFloat = 0, lead: CGFloat = 0
-        let tw = CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead))
-        ctx.saveGState()
-        ctx.textMatrix = .identity
-        ctx.textPosition = CGPoint(x: pageRect.midX - tw * 0.5, y: pageRect.minY + max(5, fontSize * 0.55))
-        CTLineDraw(line, ctx)
-        ctx.restoreGState()
     }
 
     private static func makeCTLine(_ text: String, fontSize: CGFloat, bold: Bool, color: CGColor) -> CTLine {

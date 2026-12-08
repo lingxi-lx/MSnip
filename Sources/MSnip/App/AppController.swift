@@ -12,9 +12,10 @@ extension Notification.Name {
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
     var statusMenu: NSMenu?
+    var updateMenuItem: NSMenuItem?
+    var updateSepItem: NSMenuItem?
     var axMenuItem: NSMenuItem?
     var permWarnSepItem: NSMenuItem?
-    var loginMenuItem: NSMenuItem?
     var historyRootItem: NSMenuItem?
     var historySubmenu: NSMenu?
     var renderedHistoryMenuIDs: [UUID] = []
@@ -155,7 +156,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupUpdateChecker() {
         updateChecker.onAvailabilityChanged = { [weak self] in
             guard let self else { return }
-            self.rebuildMenu()
+            self.syncUpdateMenuItem()
             self.settingsSlot.loaded?.refreshAvailableUpdate(
                 self.updateChecker.available?.version.description,
                 notes: self.updateChecker.available?.releaseNotes
@@ -282,8 +283,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.config.preferredRecordingFormat = fmt; self.config.recordInteractionHUD = hud; self.config.scheduleSave()
             }
-            session.onGlowStrengthUpdated = { [weak self] g in
-                self?.syncPinGlowStrength(g, applyToExistingPins: true)
+            session.onWatermarkConfigUpdated = { [weak self] wm in
+                guard let self else { return }
+                self.config.captureWatermark = wm
+                self.config.backdropWatermark = wm.text
+                if !wm.text.isEmpty { self.config.collageOptions.watermarkText = wm.text }
+                self.config.scheduleSave()
             }
             session.onQuickSaveInPlace = { [weak self] img, scale in
                 guard let self else { return }
@@ -319,7 +324,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 translateAutoOpenDualPane: self.config.translateAutoOpenDualPane,
                 backdropAspectRatio: self.config.backdropAspectRatio,
                 backdropWatermark: self.config.backdropWatermark,
-                pinGlowStrength: self.config.pinGlowStrength
+                captureWatermark: self.config.captureWatermark
             )
         }
     }
@@ -352,9 +357,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .savedToFolder(let img, let scale, let dir):
             let entry = recordHistoryAndRefresh(img: img, scale: scale)
             performQuickSave(img: img, scale: scale, directoryPath: dir, historyEntry: entry)
-        case .pinned(let img, let scale, let origin, let screen, let glowOverride):
+        case .pinned(let img, let scale, let origin, let screen):
             recordHistoryAndRefresh(img: img, scale: scale)
-            pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: origin, screen: screen, glowStrength: glowOverride)
+            pinManager.pin(cgImage: img, scaleFactor: scale, topLeftOnScreen: origin, screen: screen)
         case .isolatedWindow(let winID, let scale, let backdrop, let shouldPin, let origin, let screen):
             captureAndExportIsolatedWindow(
                 windowID: winID, scale: scale, backdrop: backdrop,
@@ -376,6 +381,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             latexController.present(cgImage: img, scaleFactor: scale, screen: scr)
         case .translateText(let img, let scale, let scr, let seed):
             ocrController.present(cgImage: img, scaleFactor: scale, screen: scr, autoTranslate: true, seed: seed)
+        case .openedBarcodeURL(let parsed, let url):
+            ClipboardAndSave.copyText(parsed.primaryCopyValue)
+            NSWorkspace.shared.open(url)
         case .openTranslationSettings:
             translationSettings.show(tab: .translation)
         case .startLongShot(let screen, let rect, let initialImg):

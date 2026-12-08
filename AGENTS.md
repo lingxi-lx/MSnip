@@ -10,7 +10,7 @@
   - `GeometryAndSampling.swift` / `VisualDetector.swift` / `VisualPanelDetector.swift`：几何计算、八向控制柄、像素卡尺、安全采样器、四边闭合视觉边缘探测与窄高面板（侧栏、按钮栏）的长边探测。
   - `ImageTransform.swift`：无损旋转 / 翻转 / 裁切与多张贴图的边缘磁吸对齐（保留原图色彩空间）。
   - `Annotation.swift` / `Document.swift`：12 种工具模型、控制柄、分段橡皮擦与 100 步 CoW 快照撤销/重做栈。
-  - `AnnotationRenderer.swift` / `BackdropBeautifier.swift` / `ImageCollageStitcher.swift`：`CGContext` + `Accelerate/vImage` SIMD 高清渲染、衬底美化、多图拼接与合并 PDF（导出缩放 `CollageExportSizing` 与 PDF 纸张版面 `CollagePDFPageLayout` 由导出和预览共用，所见即所得）。
+  - `AnnotationRenderer.swift` / `BackdropBeautifier.swift` / `ImageCollageStitcher.swift`：`CGContext` + `Accelerate/vImage` SIMD 高清渲染、衬底美化与多图拼接（导出缩放 `CollageExportSizing` 由导出和预览共用，所见即所得）。
   - `ScrollFrameDigest.swift` / `ScrollStitcher.swift` / `ScrollOverlapVerifier.swift` / `ScrollRevisitIndex.swift`：抗侧边栏/Sticky 栏的滚动长图拼接与失步自愈状态机；回看已截内容时按逐行特征认出位置，不重复拼接（只在按上一帧位置预测的落点附近找，重复的列表和表格不会被误认成回看而停止拼接）；跟丢后按相邻帧位移推算位置、记下跟丢前的方向，往上滚过开始截图的位置时不会把那里的内容接到末尾；跟丢的那一帧与最新帧之间只隔着一片空白时（留白多的页面快滚），只在「重叠部分两边都没有文字」的位移里按前后帧速度估一个接上，估计超出可重叠范围才当作滚过了整屏首尾相接（空白长度可能差几像素，不会重复或丢内容）；拼接时逐行去掉右缘浮层滚动条的滑块。
   - `ScrollBidirectionalStitcher.swift`：双向长截图。开始位置往下由正向拼接器接在末尾，往上由反向拼接器（`reversed`，每帧上下翻转后拼）接在开头，两边共用同一套对齐与固定栏处理，结束时在开始那一帧处对接（固定顶栏只留一份）；每帧由视口所在一侧拼接，另一侧只同步位置，折返越过起点时换边（快滚时用首帧核验落点）。还负责实时预览：长图按固定宽度渲染、只取当前画面附近的一段，并给出当前画面在长图里的位置（预览里的定位框）。改动拼接逻辑后跑 `ScrollRealWorldTests`（整页按真实滚动轨迹切帧，结果须逐像素一致；含 1x 屏终端输出与先往上再往下的双向轨迹）。
   - `MediaClipEncoder.swift` / `SparseGIF.swift` / `RecordingOverlayCompositor.swift` / `MP4FramePipeline.swift`：LZ4 磁盘流式暂存 GIF 与硬件 H.264 MP4 编码器及点击波纹/按键 HUD 合成；长 GIF 逐帧取色，少色不透明画面优先只写变化矩形；MP4 同尺寸帧只复制一次，直接在编码缓冲上画叠加层。
@@ -33,13 +33,13 @@
   - `Overlay/`：全屏冻结覆盖层窗口、自动吸附平滑过渡（设置里可关闭，`autoSnapEnabled`；截图中按「开 / 关自动识别」单键临时切换、只对本次截图生效，关闭后单击不选中、只能拖拽框选）、局部脏矩形重绘、双层悬浮工具栏、长截图会话与自动滚动（预览面板纵向放在选区两侧、横向放在上下，定位框与取景框同色；自动滚动的合成滚轮事件带 `scrollCount`，否则开了「反转方向」的 Mos 会把它翻成向上并放大；仍被其他工具翻转时，会话发现内容接到开头就反向，并记住方向直到退出；自发事件带标记，不会被「用户往上拨就停止」的监听误停）、原位识字与原位翻译。
   - `Pin/`：置顶无焦点干扰贴图窗口池（Live Text 划词、鼠标穿透、`⌘+拖拽` 直投 PNG、原位二次标注）；拖动和拉伸时跳过系统「顶边不进菜单栏」的约束（`constrainFrameRect`），否则上下排列的多屏之间往上拖会卡在菜单栏处，松手后再补做一次约束。
   - `Recording/`：镂空穿透选区录屏会话、倒计时圆环、录制控制栏与裁剪器。
-  - `Collage/`：多图拼接与合并 PDF 工作室（侧栏分为布局 / 样式 / 角标与水印 / 导出，间距在宽松与紧凑之间按需取值，放不下才滚动；底色用快捷色板与「更多颜色」取色弹窗；导出按 0.25–2× 等比缩放；PDF 可选统一页宽（兼容原配置）/ 原图大小（1 像素对应 1 PDF 点）/ A4 / Letter 与方向）、内嵌二次标注；看大图交给系统快速查看（`CollageQuickLook` 先写临时 PNG，面板或窗口关闭即删）。
+  - `Collage/`：多图拼接工作室（侧栏分为布局 / 样式 / 角标与水印 / 导出，间距在宽松与紧凑之间按需取值，放不下才滚动；底色用快捷色板与「更多颜色」取色弹窗；导出按 0.25–2× 等比缩放）、内嵌二次标注；看大图交给系统快速查看（`CollageQuickLook` 先写临时 PNG，面板或窗口关闭即删）。
   - `Shelf/`：顶部高密度暂存架（最近截图、录屏、拖拽文件与文本便签）。
   - `OCR/`：Vision 离线识字提取器（`VisionTextExtractor`：文字、二维码 / 条码与表格结构，超长图分段识别后按归属区合并；识字、扫码与一键隐码由 `VisionWorkerHost` 按需拉起的 `--vision-worker` 子进程执行，闲置 25 秒退出以归还模型内存，子进程不可用时回退到主进程）、双栏 OCR 识字对照窗（左栏原图按比例缩放留白，`LiveTextImageView` 通过 `contentsRect(for:)` 把原图实际区域告诉系统实况文本图层，否则高亮字块与拖选会偏进留白）、多引擎云 OCR 与 LaTeX 公式识别服务及 `WKWebView` KaTeX 预览（先显示离线 MathML；KaTeX 样式表、脚本与这条公式用到的字体都就绪后才替换，否则字体下载期间公式会整块隐形）。
   - `Translation/`：Apple 原生离线翻译桥接、LLM SSE 流式与主流云翻译客户端、翻译调度与语言选择器；文本翻译小窗（`TextTranslateWindow` / `Layout` / `Actions` / `Cards`：源语种只在窗口内生效、不写全局，截图翻译始终自动检测；复制与 `⌥↩` 回填只取已完成的译文；原文、词典与译文卡按内容定高，几个字只占一行高，多引擎放不下时滚动条在卡片右侧的窗口留白里，不压住卡片按钮）、`SelectionTextGrabber` 划词取词（先读辅助功能选区，读不到再临时 `⌘C`：剪贴板过大存不下快照时不发、上一次取词与还原未结束时忽略新触发、等写入 0.5 秒后再观察 1 秒迟到写入并还原）与 `SystemDictionaryAndTTS` 系统词典查词及朗读。
   - `Settings/`：4 标签设置窗口（通用 / 快捷键 / 识字与翻译 / 模型与服务；主控制器沿用旧名 `TranslationSettingsWindow`）、设置读写边界 `SettingsPersistence`、热键冲突体检与添加服务弹窗，以及设置、拼图、权限引导共用的 Geek 自绘控件和它们的旁白 / 键盘支持（`GeekControlAccessibility`）。
   - `Debug/`：仅 Debug 构建的离屏检查：`--debug-render-settings` 的窗口渲染与截断审计、实况文本对位、设置保存次数审计。
-  - `System/`：`MSnipOptionPopover` 全应用统一下拉菜单（换到另一个下拉时旧菜单立即关闭，关闭回调按弹出序号只清理自己）、Carbon/CGEventTap 全局热键、剪贴板/保存面板、全局外观协调、权限引导、Toast HUD、悬浮速览卡、诊断日志接入（`DiagnosticLogging`）与检查更新（`UpdateChecker`：每次打开设置面板静默检查一次并复用 ETag，有新版时点亮设置窗左上角版本胶囊并在菜单顶部出现入口，后台不轮询、开发构建不联网）。
+  - `System/`：`MSnipOptionPopover` 全应用统一下拉菜单（换到另一个下拉时旧菜单立即关闭，关闭回调按弹出序号只清理自己）、Carbon/CGEventTap 全局热键、剪贴板/保存面板、全局外观协调、权限引导、Toast HUD、悬浮速览卡、诊断日志接入（`DiagnosticLogging`）与检查更新（`UpdateChecker`：打开设置面板或展开状态栏菜单超过 10 分钟冷却后静默检查一次并复用 ETag，有新版时点亮设置窗左上角版本胶囊并原位刷新菜单顶部入口；点击更新前若缓存超过 30 秒先核对 `releases/latest` 防止连续发版后误装旧包；后台不轮询、开发构建不联网）。
 - `Sources/MSnipTests/`：零外部测试框架依赖的自动化单测套件（兼容仅安装 CommandLineTools 的环境）。
 - `Resources/<语言>.lproj/`：`Localizable.strings`（英文译文表，键为源码中的中文原文）与 `InfoPlist.strings`（权限说明）；`bundle.sh` 去掉整行注释后以 UTF-8 文本拷入 App（比二进制 plist 小约 20%），因此注释必须写在单行 `/* … */` 内；`Localizable.strings` 再用 LZMA 压成 `Localizable.strings.lzma`（约省 2/3，由 `MSnipL10n.loadTable` 解压读取），`InfoPlist.strings` 由系统读取，保持原样。
 - `scripts/`：`bundle.sh`（单文件行数守门、按芯片单架构构建（默认本机架构，`--arch x86_64` 交叉编译 Intel 版；arm64 ≤ 3.6 MB、x86_64 ≤ 5.0 MB 体积守门）、纯矢量图标 `.icns` 生成（切片存为调色板 PNG，超过 256 色的大尺寸只合并抗锯齿边缘色，误差超限自动回退真彩）与签名；本地构建也开启加固运行时，`--release` 改用 Developer ID 签名并公证）、`notarize.sh`（Developer ID 签名、Apple 公证、盖章与 Gatekeeper 复核）、`install.sh`、`setup-cert.sh`、`update-cask.sh`（按 Release 上 arm64 与 x86_64 两个包生成按芯片分发的 Cask，并核对包内版本与架构）。

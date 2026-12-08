@@ -266,6 +266,36 @@ enum DebugSettingsSnapshot {
             pinHover.appearance = app
             writePNG(pinHover, named: "\(suffix)-bar-pin-hover\(modeSuffix)", to: dir, background: bg)
 
+            let sidePills = OverlaySidePillsView()
+            sidePills.appearance = app
+            sidePills.hasCorner = true; sidePills.hasWatermark = true
+            writePNG(sidePills, named: "\(suffix)-bar-side-pills\(modeSuffix)", to: dir, background: bg)
+
+            let wmPanel = OverlayWatermarkPanelView()
+            wmPanel.appearance = app
+            wmPanel.activeStyle = .tiled; wmPanel.includeDate = true; wmPanel.textValue = "@msnip"; wmPanel.sizeScaleValue = 1.25
+            writePNG(wmPanel, named: "\(suffix)-bar-watermark-panel\(modeSuffix)", to: dir, background: bg)
+
+            let qrBar = OverlayQRBannerView()
+            qrBar.appearance = app
+            qrBar.item = DetectedBarcode(payload: "https://github.com/op7418/humanizer-zh", box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
+            writePNG(qrBar, named: "\(suffix)-bar-qr-url\(modeSuffix)", to: dir, background: bg)
+            qrBar.disambiguateHost = true
+            qrBar.item = DetectedBarcode(payload: "https://github.com/xy-tuoren/MSnip/releases/latest", box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
+            writePNG(qrBar, named: "\(suffix)-bar-qr-url-disambig\(modeSuffix)", to: dir, background: bg)
+            qrBar.disambiguateHost = false
+            qrBar.item = DetectedBarcode(payload: "WIFI:T:WPA;S:Studio5G;P:pass1234;;", box: CGRect(x: 0.6, y: 0.2, width: 0.3, height: 0.3), isQRCode: true)
+            writePNG(qrBar, named: "\(suffix)-bar-qr-wifi\(modeSuffix)", to: dir, background: bg)
+
+            let qrToast = ToastHUD.debugMakeCardView(
+                message: L("✓ 已复制二维码链接"),
+                subtitle: "github.com/op7418/humanizer-zh",
+                actionTitle: "\(L("打开")) ↗",
+                compact: true
+            )
+            qrToast.appearance = app
+            writePNG(qrToast, named: "\(suffix)-bar-qr-toast\(modeSuffix)", to: dir, background: bg)
+
             let long = LongShotControlBarView()
             long.appearance = app
             writePNG(long, named: "\(suffix)-bar-longshot\(modeSuffix)", to: dir, background: bg)
@@ -310,7 +340,7 @@ enum DebugSettingsSnapshot {
         writePNG(rail, named: "\(suffix)-bar-shelf-rail-selected", to: dir, background: GeekTheme.windowBg)
     }
 
-    /// 拼图与 PDF 工作台：拼图模式（网格 + 水印输入）、PDF 模式与窗内编辑器顶栏
+    /// 拼图工作台：默认布局、网格 + 水印输入与窗内编辑器顶栏
     @MainActor
     private static func renderCollageStudio(to dir: URL, suffix: String) -> CollageStudioController {
         let studio = CollageStudioController()
@@ -323,19 +353,6 @@ enum DebugSettingsSnapshot {
         studio.options.watermark = .corner
         studio.syncControlsFromOptions(); studio.applyTheme(); studio.layoutUI()
         writePNG(root, named: "\(suffix)-collage-grid", to: dir, background: GeekTheme.windowBg)
-        studio.studioMode = .pdfMerge
-        studio.layoutUI()
-        writePNG(root, named: "\(suffix)-collage-pdf", to: dir, background: GeekTheme.windowBg)
-        // 固定纸张：一横一竖两张示例图，A4 自动方向，核对纸张比例、方向与图片位置
-        if let wide = sampleImage(width: 1600, height: 900), let tall = sampleImage(width: 900, height: 1500) {
-            studio.items = [studio.makeSourceItem(title: "wide", cgImage: wide, scaleFactor: 2),
-                            studio.makeSourceItem(title: "tall", cgImage: tall, scaleFactor: 2)]
-            studio.options.pdfPaper = .a4
-            studio.reloadFilmstrip(); studio.syncControlsFromOptions(); studio.layoutUI(); studio.schedulePreviewRender()
-            writePNG(root, named: "\(suffix)-collage-pdf-a4", to: dir, background: GeekTheme.windowBg)
-            studio.items = []; studio.options.pdfPaper = nil
-        }
-        studio.studioMode = .collage
         if let img = sampleImage(width: 640, height: 400) {
             studio.inlineEditor.enter(title: L("素材 #%@", 1), cgImage: img, scaleFactor: 2, mode: .sourceItem(index: 0, hasBackup: true))
             studio.layoutUI()

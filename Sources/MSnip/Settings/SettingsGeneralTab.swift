@@ -486,7 +486,7 @@ extension TranslationSettingsWindow {
         extCard.addSubview(fnBox)
 
         extCard.addHairline(atY: rowH)
-        let glowTip = L("拖动进度条精细调节贴图默认发光边（0% 为关闭，双击滑条复位 45%），与截图选框右侧发光边滑条及贴图 ⌥+滚轮实时双向同步")
+        let glowTip = L("拖动进度条精细调节贴图默认发光边（0% 为关闭，双击滑条复位 45%），与贴图 ⌥+滚轮实时双向同步")
         addRowLabel(L("贴图默认发光边"), y: rowH, height: rowH, in: extCard, toolTip: glowTip)
         let glowSlider = GeekProgressSlider(value: 0.45, defaultValue: 0.45, zeroLabel: L("关闭"))
         glowSlider.toolTip = glowTip

@@ -13,32 +13,20 @@ struct CollageSourceItem {
     var originalBackup: CGImage?
 }
 
-/// 拼图与 PDF 合并点阵暗房画布（微点阵舞台背景 + 悬停放大微标 + 点击大图预览 + 右键快捷进入标注编辑）
+/// 拼图点阵暗房画布（微点阵舞台背景 + 悬停放大微标 + 点击大图预览 + 右键快捷进入标注编辑）
 final class CollagePreviewCanvasView: NSView {
-    var isPDFMode: Bool = false { didSet { if oldValue != isPDFMode { hoveredPDFIdx = nil; isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false; needsDisplay = true } } }
     var previewImage: CGImage? { didSet { needsDisplay = true } }
-    /// 在素材与选项变更时算好版面。鼠标悬停重绘只需要缩略图和对应的页面矩形。
-    var pdfPages: [(thumbnail: NSImage, layout: CollagePDFPageLayout)] = [] { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfBgStyle: CollageBackgroundStyle = .white { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfCustomBgColor: RGBAColor? { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfGradientPreset: CollageGradientPreset = .aurora { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfPageNumStyle: CollagePDFPageNumberStyle = .chinese { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfWatermarkStyle: CollageWatermarkStyle = .none { didSet { if isPDFMode { needsDisplay = true } } }
-    var pdfWatermarkText: String = "" { didSet { if isPDFMode { needsDisplay = true } } }
     var showsCheckerboard: Bool = false { didSet { if oldValue != showsCheckerboard { needsDisplay = true } } }
     var onDropImageURLs: (([URL]) -> Void)?
     var onDropImages: (([CGImage]) -> Void)?
     var onInspectCollage: (() -> Void)?
     var onEditCollage: (() -> Void)?
-    var onInspectPDFPage: ((Int) -> Void)?
 
     private var isDragTargeted = false { didSet { if oldValue != isDragTargeted { needsDisplay = true } } }
     private var isHoveringCollage = false { didSet { if oldValue != isHoveringCollage { needsDisplay = true } } }
     private var hoveredEditPill = false { didSet { if oldValue != hoveredEditPill { needsDisplay = true } } }
     private var hoveredZoomPill = false { didSet { if oldValue != hoveredZoomPill { needsDisplay = true } } }
-    private var hoveredPDFIdx: Int? { didSet { if oldValue != hoveredPDFIdx { needsDisplay = true } } }
     private var lastCollageRect: CGRect = .zero
-    private var lastPDFPageRects: [(Int, CGRect)] = []
 
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -58,36 +46,29 @@ final class CollagePreviewCanvasView: NSView {
     }
 
     override func resetCursorRects() {
-        if (!isPDFMode && previewImage != nil) || (isPDFMode && !pdfPages.isEmpty) {
+        if previewImage != nil {
             addCursorRect(bounds, cursor: .pointingHand)
         }
     }
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if isPDFMode {
-            isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false
-            hoveredPDFIdx = lastPDFPageRects.first(where: { $0.1.contains(p) })?.0
+        let inside = (previewImage != nil && lastCollageRect.contains(p))
+        isHoveringCollage = inside
+        if inside, let pills = collageHoverPillRects(anchorRect: lastCollageRect) {
+            hoveredEditPill = pills.edit?.contains(p) ?? false
+            hoveredZoomPill = pills.zoom.contains(p)
         } else {
-            hoveredPDFIdx = nil
-            let inside = (previewImage != nil && lastCollageRect.contains(p))
-            isHoveringCollage = inside
-            if inside, let pills = collageHoverPillRects(anchorRect: lastCollageRect) {
-                hoveredEditPill = pills.edit?.contains(p) ?? false
-                hoveredZoomPill = pills.zoom.contains(p)
-            } else {
-                hoveredEditPill = false; hoveredZoomPill = false
-            }
+            hoveredEditPill = false; hoveredZoomPill = false
         }
     }
 
     override func mouseExited(with event: NSEvent) {
-        isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false; hoveredPDFIdx = nil
+        isHoveringCollage = false; hoveredEditPill = false; hoveredZoomPill = false
     }
 
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if isPDFMode { if let hit = lastPDFPageRects.first(where: { $0.1.contains(p) }) { onInspectPDFPage?(hit.0) }; return }
         guard previewImage != nil, lastCollageRect.contains(p) else { return }
         if let editRect = collageHoverPillRects(anchorRect: lastCollageRect)?.edit, editRect.contains(p) {
             onEditCollage?()
@@ -97,7 +78,7 @@ final class CollagePreviewCanvasView: NSView {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard !isPDFMode, previewImage != nil else { return nil }
+        guard previewImage != nil else { return nil }
         let m = NSMenu()
         let editIt = NSMenuItem(title: L("编辑 / 标注合成拼图…"), action: #selector(triggerEditMenu), keyEquivalent: "")
         let zoomIt = NSMenuItem(title: L("全尺寸大图预览"), action: #selector(triggerZoomMenu), keyEquivalent: "")
@@ -158,8 +139,7 @@ final class CollagePreviewCanvasView: NSView {
         ctx.setLineWidth(1.0); ctx.addPath(bgPath); ctx.strokePath()
         ctx.restoreGState()
 
-        if isPDFMode { drawPDFPagesPreview(in: ctx, isDark: isDark) }
-        else if let cg = previewImage { drawCollagePreview(cg, in: ctx, isDark: isDark) }
+        if let cg = previewImage { drawCollagePreview(cg, in: ctx, isDark: isDark) }
         else { drawEmptyHint(in: ctx) }
 
         if isDragTargeted {
@@ -225,14 +205,6 @@ final class CollagePreviewCanvasView: NSView {
         return (editR, zoomR)
     }
 
-    private func drawZoomHintPill(in ctx: CGContext, anchorRect: CGRect) {
-        let font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-        let zoomW = max(52, ceil(GeekTheme.measureTextWidth(L("大图"), font: font)) + 26)
-        let pill = CGRect(x: anchorRect.maxX - zoomW - 6, y: anchorRect.maxY - 26, width: zoomW, height: 20)
-        drawActionHintPill(in: ctx, rect: pill, symbol: "magnifyingglass", label: L("大图"),
-                           fill: NSColor.black.withAlphaComponent(0.64))
-    }
-
     private func drawActionHintPill(in ctx: CGContext, rect pill: CGRect, symbol: String, label: String, fill: NSColor) {
         let pp = CGPath(roundedRect: pill, cornerWidth: 10, cornerHeight: 10, transform: nil)
         ctx.saveGState()
@@ -241,74 +213,6 @@ final class CollagePreviewCanvasView: NSView {
         GeekTheme.drawText(label, in: CGRect(x: pill.minX + 19, y: pill.minY, width: pill.width - 24, height: pill.height),
                            font: .systemFont(ofSize: 10.5, weight: .semibold), color: .white)
         ctx.restoreGState()
-    }
-
-    private func drawPDFPagesPreview(in ctx: CGContext, isDark: Bool) {
-        guard !pdfPages.isEmpty else { drawEmptyHint(in: ctx); return }
-        let area = bounds.insetBy(dx: 10, dy: 10)
-        let maxShown = min(pdfPages.count, 8)
-        let cols = min(maxShown, maxShown <= 2 ? maxShown : (maxShown <= 4 ? 2 : 4))
-        let rows = (maxShown + cols - 1) / cols
-        let gap: CGFloat = 12
-        let cellW = min(250, (area.width - gap * CGFloat(cols - 1)) / CGFloat(cols))
-        let cellH = min(290, (area.height - gap * CGFloat(rows - 1)) / CGFloat(rows))
-        let gridW = cellW * CGFloat(cols) + gap * CGFloat(cols - 1), gridH = cellH * CGFloat(rows) + gap * CGFloat(rows - 1)
-        let startX = round(area.midX - gridW * 0.5), startY = round(area.midY - gridH * 0.5)
-        let solidColor = pdfCustomBgColor ?? pdfBgStyle.rgbaColor ?? RGBAColor(255, 255, 255)
-        let pageFill = solidColor.cgColor
-        let pageIsDark = (pdfBgStyle == .gradient) ? pdfGradientPreset.isDarkVisual : (solidColor.relativeLuminance < 0.42)
-        lastPDFPageRects.removeAll()
-
-        for idx in 0..<maxShown {
-            let r = idx / cols, c = idx % cols
-            let cell = CGRect(x: startX + CGFloat(c) * (cellW + gap), y: startY + CGFloat(r) * (cellH + gap), width: cellW, height: cellH)
-            let page = pdfPages[idx].layout, paper = page.pageSize
-            let k = min(cell.width / paper.width, cell.height / paper.height)
-            let card = CGRect(x: round(cell.midX - paper.width * k * 0.5), y: round(cell.midY - paper.height * k * 0.5),
-                              width: paper.width * k, height: paper.height * k)
-            let ir = page.imageRect
-            let imageRect = CGRect(x: card.minX + ir.minX * k, y: card.minY + (paper.height - ir.maxY) * k, width: ir.width * k, height: ir.height * k)
-            lastPDFPageRects.append((idx, card))
-            let isHov = (hoveredPDFIdx == idx)
-            let p = CGPath(roundedRect: card, cornerWidth: 7, cornerHeight: 7, transform: nil)
-            ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: 3), blur: 9, color: NSColor.black.withAlphaComponent(isDark ? 0.42 : 0.14).cgColor)
-            ctx.setFillColor(pageFill); ctx.addPath(p); ctx.fillPath()
-            ctx.restoreGState()
-
-            if pdfBgStyle == .gradient {
-                ctx.saveGState(); ctx.addPath(p); ctx.clip()
-                CollageOverlaysRenderer.drawGradient(pdfGradientPreset, in: card, ctx: ctx, topLeftToBottomRightInBottomUpCG: false)
-                ctx.restoreGState()
-            }
-            ctx.saveGState()
-            ctx.setStrokeColor((isHov ? GeekTheme.accent : GeekTheme.border).cgColor)
-            ctx.setLineWidth(isHov ? 1.5 : 0.8); ctx.addPath(p); ctx.strokePath()
-            ctx.restoreGState()
-
-            let img = pdfPages[idx].thumbnail
-            img.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: true, hints: nil)
-
-            if let label = pdfPageNumStyle.label(index: idx, total: pdfPages.count) {
-                let footerColor = pageIsDark ? NSColor(white: 0.92, alpha: 0.88) : NSColor(white: 0.36, alpha: 1)
-                GeekTheme.drawText(label, in: CGRect(x: card.minX + 6, y: card.maxY - 17, width: card.width - 12, height: 13), font: .monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold), color: footerColor, align: .center)
-            }
-            if pdfWatermarkStyle != .none {
-                let wm = pdfWatermarkText.trimmingCharacters(in: .whitespacesAndNewlines)
-                let tagColor = pageIsDark ? NSColor.white.withAlphaComponent(0.55) : NSColor.black.withAlphaComponent(0.35)
-                GeekTheme.drawText(wm.isEmpty ? "MSnip" : wm, in: CGRect(x: card.minX + 6, y: card.minY + 4, width: card.width - 12, height: 12), font: .systemFont(ofSize: 8.5, weight: .semibold), color: tagColor, align: pdfWatermarkStyle == .tiled ? .center : .right)
-            }
-            if isHov { drawZoomHintPill(in: ctx, anchorRect: card) }
-        }
-        if pdfPages.count > maxShown {
-            let extra = pdfPages.count - maxShown
-            let pill = CGRect(x: bounds.width - 148, y: bounds.height - 28, width: 138, height: 20)
-            let pp = CGPath(roundedRect: pill, cornerWidth: 10, cornerHeight: 10, transform: nil)
-            ctx.saveGState()
-            ctx.setFillColor(GeekTheme.accent.withAlphaComponent(0.90).cgColor); ctx.addPath(pp); ctx.fillPath()
-            GeekTheme.drawText(L("另有 +%@ 页（导出包含全部）", extra), in: pill, font: .systemFont(ofSize: 9.8, weight: .semibold), color: .white, align: .center)
-            ctx.restoreGState()
-        }
     }
 
     private func drawEmptyHint(in ctx: CGContext) {
@@ -505,56 +409,38 @@ extension CollageStudioController {
         addRecentBtn?.frame = NSRect(x: railX, y: 35, width: railW - 32, height: 24)
         clearBtn?.frame = NSRect(x: railX + railW - 28, y: 35, width: 28, height: 24)
 
-        let rx = pad + leftW + gap, isPDF = (studioMode == .pdfMerge)
+        let rx = pad + leftW + gap
         inspectorCard?.frame = NSRect(x: rx, y: workY, width: sideW, height: workH)
         let ix: CGFloat = 10, inW = sideW - 20
 
         // 1) 底部操作按钮固定在卡片底部
-        [copyBtn, annotateBtn, pinBtn, saveBtn].forEach { $0?.isHidden = isPDF }
-        pdfBtn?.isHidden = !isPDF
-        let actionsTop: CGFloat
-        if isPDF {
-            let py = workH - 10 - 32
-            pdfBtn?.frame = NSRect(x: ix, y: py, width: inW, height: 32)
-            actionsTop = py - 9
-        } else {
-            let row2Y = workH - 10 - 27, row1Y = row2Y - 5 - 30, thirdW = floor((inW - 10) / 3.0)
-            copyBtn?.frame = NSRect(x: ix, y: row1Y, width: inW, height: 30)
-            // 三等分放不下较长译文时按各自所需宽度比例分配
-            let trio = [annotateBtn, pinBtn, saveBtn].compactMap { $0 }
-            let needs = trio.map(\.fittingWidth)
-            let widths = needs.contains(where: { $0 > thirdW }) && !needs.isEmpty
-                ? needs.map { floor($0 * (inW - 10) / needs.reduce(0, +)) }
-                : Array(repeating: thirdW, count: trio.count)
-            var bx = ix
-            for (i, btn) in trio.enumerated() {
-                let bw = (i == trio.count - 1) ? (ix + inW - bx) : widths[i]
-                btn.frame = NSRect(x: bx, y: row2Y, width: bw, height: 27)
-                bx += bw + 5
-            }
-            actionsTop = row1Y - 8
+        let row2Y = workH - 10 - 27, row1Y = row2Y - 5 - 30, thirdW = floor((inW - 10) / 3.0)
+        copyBtn?.frame = NSRect(x: ix, y: row1Y, width: inW, height: 30)
+        // 三等分放不下较长译文时按各自所需宽度比例分配
+        let trio = [annotateBtn, pinBtn, saveBtn].compactMap { $0 }
+        let needs = trio.map(\.fittingWidth)
+        let widths = needs.contains(where: { $0 > thirdW }) && !needs.isEmpty
+            ? needs.map { floor($0 * (inW - 10) / needs.reduce(0, +)) }
+            : Array(repeating: thirdW, count: trio.count)
+        var bx = ix
+        for (i, btn) in trio.enumerated() {
+            let bw = (i == trio.count - 1) ? (ix + inW - bx) : widths[i]
+            btn.frame = NSRect(x: bx, y: row2Y, width: bw, height: 27)
+            bx += bw + 5
         }
+        let actionsTop = row1Y - 8
         divExport?.frame = NSRect(x: ix, y: actionsTop, width: inW, height: 1)
 
-        // 2) 设置区按分组排在可滚动的容器里：拼图为 布局 / 样式 / 角标与水印 / 导出，PDF 为 页面 / 页码与水印
-        let showCols = (!isPDF && options.layout == .grid)
+        // 2) 设置区按分组排在可滚动的容器里：布局 / 样式 / 角标与水印 / 导出
+        let showCols = (options.layout == .grid)
         let showWMInput = (options.watermark != .none)
-        let showSliders = !isPDF && showsSpacingSliders
-        let hasPaper = isPDF && options.pdfPaper?.portraitSize != nil
-        [layoutHeader, layoutSeg, alignLabel, alignSeg, aspectLabel, aspectSeg, div1, presetBar, shadowPill, badgeSeg, div3,
-         exportSection, exportCaption, exportScaleRow, exportQuickBar, resetStyleBtn].forEach { $0?.isHidden = isPDF }
-        [gapRow, radiusRow].forEach { $0?.isHidden = !showSliders }
-        padRow?.isHidden = !(showSliders || isPDF)
-        [paperLabel, paperPill].forEach { $0?.isHidden = !isPDF }
-        [orientationLabel, orientationSeg].forEach { $0?.isHidden = !hasPaper }
-        colsSeg?.isHidden = !showCols; pdfPageNumSeg?.isHidden = !isPDF; pdfHintLabel?.isHidden = !isPDF
+        let showSliders = showsSpacingSliders
+        [gapRow, padRow, radiusRow].forEach { $0?.isHidden = !showSliders }
+        colsSeg?.isHidden = !showCols
         watermarkBox?.isHidden = !showWMInput
-        badgeLabel?.stringValue = isPDF ? L("页码") : L("角标")
-        styleSection?.stringValue = isPDF ? L("页面") : L("样式")
-        labelsSection?.stringValue = isPDF ? L("页码与水印") : L("角标与水印")
         syncFillControls(); syncPresetHighlight()
         // 行标题列按最宽标题统一放宽，右侧分段控件随之收窄
-        let rowLabels = [alignLabel, aspectLabel, badgeLabel, watermarkLabel, paperLabel, orientationLabel].compactMap { $0 }
+        let rowLabels = [alignLabel, aspectLabel, badgeLabel, watermarkLabel].compactMap { $0 }
         let labelW = max(30, rowLabels.map { ceil($0.intrinsicContentSize.width) + 2 }.max() ?? 30)
         let segX = ix + labelW + 3, segW = inW - labelW - 3
         let sliders = [gapRow, padRow, radiusRow, exportScaleRow].compactMap { $0 }
@@ -562,7 +448,6 @@ extension CollageStudioController {
         sliders.forEach { $0.titleColumnWidth = sliderTitleW }
         // 间距在宽松与紧凑之间按需取值：先按宽松的排；内容多（网格列数、水印文字、自定义微调）或窗口矮、放不下时，
         // 只收紧到刚好放下为止（多一行只收一点，切换选项时面板不会整体跳一下），紧凑也放不下才出滚动条。
-        // 拼图与 PDF 两种模式共用同一套间距
         struct Spacing { let top, header, row, slider, around: CGFloat }
         let roomy = Spacing(top: 14, header: 9, row: 10, slider: 6, around: 14)
         let compact = Spacing(top: 10, header: 5, row: 5, slider: 2, around: 8)
@@ -576,7 +461,7 @@ extension CollageStudioController {
             if let l = label { GeekTheme.placeCentered(l, x: ix, width: inW, centerY: y + 8) }
             y += 16 + sp.header
         }
-        /// 标题在左、控件在右；分段控件在右侧放不下时（如英文的 Orientation 一行），标题单独一行、控件占满下一行
+        /// 标题在左、控件在右；分段控件在右侧放不下时标题单独一行、控件占满下一行
         func row(_ label: NSTextField?, _ control: NSView?, _ y: inout CGFloat, height: CGFloat = 22) {
             if let seg = control as? GeekSegmentControl, seg.proportionalFittingWidth > segW + 0.5 {
                 if let l = label { GeekTheme.placeCentered(l, x: ix, width: inW, centerY: y + 8) }
@@ -598,12 +483,11 @@ extension CollageStudioController {
         func trailing(_ view: NSView?, headerY: CGFloat, width: CGFloat, height: CGFloat, nudge: CGFloat = 0) {
             view?.frame = NSRect(x: ix + inW - width + nudge, y: GeekTheme.snap(headerY + 8 - height * 0.5), width: width, height: height)
         }
-        /// 底色一行：快捷色板、「更多颜色」，拼图模式右侧再放「柔影」；放不下时柔影换到下一行
-        func fillRow(_ y: inout CGFloat, withShadow: Bool) {
+        /// 底色一行：快捷色板、「更多颜色」，右侧放「柔影」；放不下时柔影换到下一行
+        func fillRow(_ y: inout CGFloat) {
             let quickW = quickFillRow?.fittingWidth ?? 140
             quickFillRow?.frame = NSRect(x: ix, y: y, width: quickW, height: 26)
             customFillBtn?.frame = NSRect(x: ix + quickW + 1, y: y + 1, width: 24, height: 24)
-            guard withShadow else { y += 26 + sp.row; return }
             let shadowW = max(53, shadowPill?.fittingWidth ?? 53)
             if ix + quickW + 31 + shadowW <= ix + inW {
                 shadowPill?.frame = NSRect(x: ix + inW - shadowW, y: y + 2.5, width: shadowW, height: 21); y += 26 + sp.row
@@ -614,56 +498,38 @@ extension CollageStudioController {
 
         @inline(never) func layoutBody() -> CGFloat {
             var cy = sp.top
-            if !isPDF {
-                section(layoutHeader, &cy)
-                full(layoutSeg, &cy, height: 25)
-                if showCols { full(colsSeg, &cy, height: 22) }
-                row(alignLabel, alignSeg, &cy)
-                row(aspectLabel, aspectSeg, &cy)
-                divider(div1, &cy)
+            section(layoutHeader, &cy)
+            full(layoutSeg, &cy, height: 25)
+            if showCols { full(colsSeg, &cy, height: 22) }
+            row(alignLabel, alignSeg, &cy)
+            row(aspectLabel, aspectSeg, &cy)
+            divider(div1, &cy)
 
-                // 样式：预设一行占满（选「自定义」才展开三条微调），「恢复默认」在标题右侧
-                let styleY = cy
-                section(styleSection, &cy)
-                trailing(resetStyleBtn, headerY: styleY, width: min(inW * 0.55, resetStyleBtn?.fittingWidth ?? 80), height: 20, nudge: 4)
-                full(presetBar, &cy, height: 20)
-                if showSliders {
-                    full(gapRow, &cy, height: 21, gap: sp.slider)
-                    full(padRow, &cy, height: 21, gap: sp.slider)
-                    full(radiusRow, &cy, height: 21)
-                }
-                fillRow(&cy, withShadow: true)
-                divider(div2, &cy)
-
-                section(labelsSection, &cy)
-                row(badgeLabel, badgeSeg, &cy)
-                row(watermarkLabel, watermarkSeg, &cy)
-                if showWMInput { full(watermarkBox, &cy, height: 25) }
-                divider(div3, &cy)
-
-                // 导出：标题右侧是快捷倍数，下面是 25%–200% 的缩放滑条与换算后的像素尺寸
-                let exportY = cy
-                section(exportSection, &cy)
-                trailing(exportQuickBar, headerY: exportY, width: min(inW * 0.6, exportQuickBar?.fittingWidth ?? 90), height: 19)
-                full(exportScaleRow, &cy, height: 21, gap: sp.slider)
-                exportCaption?.frame = NSRect(x: ix + sliderTitleW, y: cy, width: inW - sliderTitleW, height: 15); cy += 15 + sp.top
-            } else {
-                // 页面：纸张、方向（固定纸张时才有）、边距、底色
-                section(styleSection, &cy)
-                row(paperLabel, paperPill, &cy, height: 23)
-                if hasPaper { row(orientationLabel, orientationSeg, &cy, height: 23) }
-                full(padRow, &cy, height: 22)
-                fillRow(&cy, withShadow: false)
-                divider(div2, &cy)
-
-                section(labelsSection, &cy)
-                row(badgeLabel, pdfPageNumSeg, &cy, height: 23)
-                row(watermarkLabel, watermarkSeg, &cy, height: 23)
-                if showWMInput { full(watermarkBox, &cy, height: 26) }
-                // 提示文字按实际换行算高度（英文译文比中文多一行，写死高度会被截掉）
-                let hintH = ceil(pdfHintLabel?.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inW, height: 400)).height ?? 38)
-                pdfHintLabel?.frame = NSRect(x: ix, y: cy + 2, width: inW, height: hintH); cy += hintH + sp.top
+            // 样式：预设一行占满（选「自定义」才展开三条微调），「恢复默认」在标题右侧
+            let styleY = cy
+            section(styleSection, &cy)
+            trailing(resetStyleBtn, headerY: styleY, width: min(inW * 0.55, resetStyleBtn?.fittingWidth ?? 80), height: 20, nudge: 4)
+            full(presetBar, &cy, height: 20)
+            if showSliders {
+                full(gapRow, &cy, height: 21, gap: sp.slider)
+                full(padRow, &cy, height: 21, gap: sp.slider)
+                full(radiusRow, &cy, height: 21)
             }
+            fillRow(&cy)
+            divider(div2, &cy)
+
+            section(labelsSection, &cy)
+            row(badgeLabel, badgeSeg, &cy)
+            row(watermarkLabel, watermarkSeg, &cy)
+            if showWMInput { full(watermarkBox, &cy, height: 25) }
+            divider(div3, &cy)
+
+            // 导出：标题右侧是快捷倍数，下面是 25%–200% 的缩放滑条与换算后的像素尺寸
+            let exportY = cy
+            section(exportSection, &cy)
+            trailing(exportQuickBar, headerY: exportY, width: min(inW * 0.6, exportQuickBar?.fittingWidth ?? 90), height: 19)
+            full(exportScaleRow, &cy, height: 21, gap: sp.slider)
+            exportCaption?.frame = NSRect(x: ix + sliderTitleW, y: cy, width: inW - sliderTitleW, height: 15); cy += 15 + sp.top
             return cy
         }
 
@@ -686,7 +552,7 @@ extension CollageStudioController {
         guard let doc = stripDocView, let sv = stripScrollView else { return }
         doc.subviews.forEach { $0.removeFromSuperview() }
         let hasItems = !items.isEmpty
-        [copyBtn, annotateBtn, pinBtn, saveBtn, pdfBtn, clearBtn].forEach { $0?.isEnabled = hasItems }
+        [copyBtn, annotateBtn, pinBtn, saveBtn, clearBtn].forEach { $0?.isEnabled = hasItems }
 
         let step = CollageFilmstripCardView.step
         for (i, item) in items.enumerated() {

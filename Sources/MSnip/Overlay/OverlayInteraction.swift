@@ -19,29 +19,43 @@ extension OverlayView {
 
     /// 120Hz VSync 直推全部悬浮控件的悬停高亮、手型光标与提示气泡（彻底绕开非激活面板 NSTrackingArea 节流迟钝）
     private func dispatchChromeHover(at p: CGPoint) -> Bool {
+        func clearQRBanners(except active: OverlayQRBannerView? = nil) {
+            for b in qrBanners where b !== active { b.clearHover() }
+        }
         if !saveMenu.isHidden, saveMenu.frame.contains(p) {
             saveMenu.updateHover(atLocalPoint: convert(p, to: saveMenu))
-            cornerSlider.clearHover(); subbar.clearHover(); toolbar.clearHover(); sidePills.clearHover()
+            cornerSlider.clearHover(); watermarkPanel.clearHover(); clearQRBanners(); subbar.clearHover(); toolbar.clearHover(); sidePills.clearHover()
+            return true
+        }
+        if !watermarkPanel.isHidden, watermarkPanel.frame.contains(p) {
+            watermarkPanel.updateHover(atLocalPoint: convert(p, to: watermarkPanel))
+            saveMenu.clearHover(); cornerSlider.clearHover(); clearQRBanners(); subbar.clearHover(); toolbar.clearHover(); sidePills.clearHover()
+            return true
+        }
+        if let activeQR = qrBanners.first(where: { !$0.isHidden && $0.frame.contains(p) }) {
+            activeQR.updateHover(atLocalPoint: convert(p, to: activeQR))
+            clearQRBanners(except: activeQR)
+            saveMenu.clearHover(); cornerSlider.clearHover(); watermarkPanel.clearHover(); subbar.clearHover(); toolbar.clearHover(); sidePills.clearHover()
             return true
         }
         if !cornerSlider.isHidden, cornerSlider.frame.contains(p) {
             cornerSlider.updateHover(atLocalPoint: convert(p, to: cornerSlider))
-            saveMenu.clearHover(); subbar.clearHover(); toolbar.clearHover(); sidePills.clearHover()
+            saveMenu.clearHover(); watermarkPanel.clearHover(); clearQRBanners(); subbar.clearHover(); toolbar.clearHover(); sidePills.clearHover()
             return true
         }
         if !subbar.isHidden, subbar.frame.contains(p) {
             subbar.updateHover(atLocalPoint: convert(p, to: subbar))
-            saveMenu.clearHover(); cornerSlider.clearHover(); toolbar.clearHover(); sidePills.clearHover()
+            saveMenu.clearHover(); cornerSlider.clearHover(); watermarkPanel.clearHover(); clearQRBanners(); toolbar.clearHover(); sidePills.clearHover()
             return true
         }
         if !toolbar.isHidden, toolbar.frame.contains(p) {
             toolbar.updateHover(atLocalPoint: convert(p, to: toolbar))
-            saveMenu.clearHover(); cornerSlider.clearHover(); subbar.clearHover(); sidePills.clearHover()
+            saveMenu.clearHover(); cornerSlider.clearHover(); watermarkPanel.clearHover(); clearQRBanners(); subbar.clearHover(); sidePills.clearHover()
             return true
         }
         if !sidePills.isHidden, sidePills.frame.contains(p) {
             sidePills.updateHover(atLocalPoint: convert(p, to: sidePills))
-            saveMenu.clearHover(); cornerSlider.clearHover(); subbar.clearHover(); toolbar.clearHover()
+            saveMenu.clearHover(); cornerSlider.clearHover(); watermarkPanel.clearHover(); clearQRBanners(); subbar.clearHover(); toolbar.clearHover()
             return true
         }
         clearAllChromeHover()
@@ -51,6 +65,8 @@ extension OverlayView {
     func clearAllChromeHover() {
         saveMenu.clearHover()
         cornerSlider.clearHover()
+        watermarkPanel.clearHover()
+        for b in qrBanners { b.clearHover() }
         subbar.clearHover()
         toolbar.clearHover()
         sidePills.clearHover()
@@ -133,6 +149,7 @@ extension OverlayView {
             commitTextEditing()
             return
         }
+        watermarkPanel.endTextEditingIfNeeded()
 
         // 吸管模式或已锁定选区按住 ⌥ 单击：吸取屏幕任意像素作为标注颜色
         if eyedropperActive || (selection != nil && event.modifierFlags.contains(.option)) {

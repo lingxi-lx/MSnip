@@ -10,6 +10,16 @@ Hover over the TypeScript error to snap to its bounds. Mark the failing expressi
 
 [中文首图](hero.png) · [English GIF](hero-en.gif) · [English screenshot](hero-en.png)
 
+## 同屏多码识别与快捷水印 · Multi-QR & Quick Watermark
+
+框选同时命中 GitHub 仓库与 Studio5G Wi-Fi 两张二维码，每张码正上方各自浮出 Apple 实况文本风格的极简微气泡（直达链接、一键复制 Wi-Fi 密码）；右侧三联胶囊实时开启圆角与平铺水印。
+
+Select an area containing multiple QR codes to highlight each code in place with its own centered concentric micro-pill (open links directly or copy Wi-Fi passwords), while applying rounded corners and a live tiled watermark from the compact 3-button right pill.
+
+[![同屏识别两张二维码并在每张码正上方浮出独立微气泡，右侧三联胶囊开启圆角与平铺水印 / Two QR codes detected simultaneously with centered micro-pills above each code and live tiled watermark](stills/multi-qr-watermark.png)](stills/multi-qr-watermark.png)
+
+[English screenshot · Multi-QR & Quick Watermark](stills/multi-qr-watermark-en.png)
+
 ## 划词与截图翻译 · Selection and screenshot translation
 
 这组步道指南实录使用 MSnip 1.1.4 和 Apple 离线翻译。网页用 Chrome，文档用 macOS「文本编辑」。可以在两种应用里拖选一句话，松开鼠标，点光标旁的译标读译文。
@@ -23,6 +33,7 @@ Recorded on a Mac in MSnip 1.1.4 using Apple offline translation. In Chrome or T
 | 在文本编辑中划词，点击译标 / Translate selected text in TextEdit | [划词翻译](selection-translate.webp) | [Selection translation](selection-translate-en.webp) |
 | 截图框选后按 **Y**，原位覆盖离线译文并按住对比原文 / Translate in place with **Y**, hold to compare | [原位翻译](translate-in-place.gif) | [In-place translation](translate-in-place-en.gif) |
 | 截图框选后按 **⌥Y**，核对左边的原图与右边的原文、译文 / Compare the screenshot, recognized text and translation | [双栏对照](translate-side-by-side.gif) | [Side-by-side translation](translate-side-by-side-en.gif) |
+| 多引擎并行对照（Apple 离线 + DeepSeek）与润色 / 纠错 / 解释 / Parallel multi-engine comparison & LLM polish/fix/explain | [并行对照](stills/parallel-translate.png) | [Parallel comparison](stills/parallel-translate-en.png) |
 | 截完按 **P** 钉在桌面，切换页面常驻并滚轮缩放 / Pin captures above all windows with **P** and zoom via scroll | [桌面贴图](pin-window.gif) | [Pin to desktop](pin-window-en.gif) |
 
 [下载 7 段独立 MP4 素材 / Download all 7 clips as individual MP4s (ZIP)](outputs/translation-clips.zip?raw=true)
@@ -109,7 +120,6 @@ One click masks the demo API key, email address and phone number while keeping t
 | --- | --- | --- |
 | 0:06 | 将三站巡检表复制为 Markdown / Copy a survey table as Markdown | [表格识字 / Table OCR](stills/ocr-table.png) |
 | 0:17 | 暂存架多选后送入拼图 / Select two captures on the Shelf | [暂存架 / Shelf](stills/shelf-selection.png) |
-| 0:23 | 逐页查看合并后的 PDF / Preview the merged PDF | [分页预览 / PDF pages](stills/pdf-pages.png) |
 | 0:29 | 切换色卡、圈出色值并裁剪录屏 / Switch swatches, circle the hex code and trim the recording | [时间轴 / Timeline](stills/trim-timeline.png) |
 
 [Project README](../../README.md) · [简体中文首页](../../README_ZH.md)

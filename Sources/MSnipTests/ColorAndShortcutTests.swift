@@ -152,8 +152,8 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
     check(HotKeyPreset.optASD.defaultCombo(for: .translateReplace)?.displayString == "⌥⇧X"
           && HotKeyPreset.ctrl123.defaultCombo(for: .translateReplace)?.displayString == "⌃⇧4"
           && HotKeyPreset.fnKeys.defaultCombo(for: .translateReplace)?.displayString == "⇧F4"
-          && HotKeyPreset.ctrlCmd.defaultCombo(for: .translateReplace)?.displayString == "⌃⇧⌘X",
-          "翻译并原地替换热键在四套预设中应与文本翻译同键位加 ⇧ 触发")
+          && HotKeyPreset.ctrlCmd.defaultCombo(for: .translateReplace)?.displayString == "⌃⌘Z",
+          "翻译并原地替换热键在双键/单键预设中与文本翻译同键位加 ⇧，经典三键预设保持三键 ⌃⌘Z")
     let trCombo = HotKeyPreset.optASD.defaultCombo(for: .translateReplace)!
     let trClashed = HotKeyBindingOverride.disablingClashingNewDefaults(
         [GlobalHotKeyAction.latex.rawValue: .custom(trCombo)],
@@ -195,7 +195,8 @@ func testShortcutPresetsOverridesAndCanvasSwap() {
     check((customMap[CanvasAction.ocr.rawValue] ?? "t") == "a", "识字应更新为 a")
     check((customMap[CanvasAction.arrow.rawValue] ?? "a") == "t", "原箭头应互换为 t")
     let allResolved = Set(CanvasAction.allCases.map { customMap[$0.rawValue] ?? $0.defaultKey })
-    check(allResolved.count == CanvasAction.allCases.count, "自动互换后 25 项画布动作单键必须保持两两不冲突双射")
+    check(allResolved.count == CanvasAction.allCases.count, "自动互换后 26 项画布动作单键必须保持两两不冲突双射")
+    check(CanvasAction.watermark.defaultKey == "j", "快捷水印画布默认单键应为 J")
 
     // 4) 全局热键冲突检测引擎（MSnip 内部 / macOS 系统 / Carbon 独占 / 运行中第三方软件 / 通用快捷键 / 推荐零冲突键）
     let optA = KeyCombo(keyCode: 0, carbonModifiers: 2048)       // ⌥A

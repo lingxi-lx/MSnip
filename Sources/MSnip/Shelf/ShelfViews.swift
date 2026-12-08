@@ -446,7 +446,7 @@ final class ShelfActionRailView: NSView {
         case .pin:       tip = isPinned ? L("取消钉住（离开后自动收起）") : L("钉住暂存架保持展开")
         case .close:     tip = L("收起暂存架 (Esc)")
         case .clipboard: tip = L("将当前剪贴板图片、文件或文本加入暂存架")
-        case .collage:   tip = L("打开多图拼接与合并 PDF 窗口（⌘+点击卡片可先自选顺序）")
+        case .collage:   tip = L("打开多图拼接窗口（⌘+点击卡片可先自选顺序）")
         }
         FloatingTooltipHUD.show(tip, anchorRectInView: rect(for: slot), of: self)
     }
@@ -486,8 +486,8 @@ final class ShelfActionRailView: NSView {
             isDark: isDark
         )
 
-        // Row 3：拼图 / PDF（多选 ≥ 2 张时优雅点亮强调色）
-        let collageTitle = selectedCount > 0 ? L("拼图 (%@)", selectedCount) : L("拼图 / PDF")
+        // Row 3：拼图（多选 ≥ 2 张时优雅点亮强调色）
+        let collageTitle = selectedCount > 0 ? L("拼图 (%@)", selectedCount) : L("拼图")
         drawRowButton(
             in: ctx, rect: rect(for: .collage),
             symbol: "rectangle.split.2x2", title: collageTitle,

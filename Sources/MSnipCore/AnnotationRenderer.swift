@@ -143,7 +143,7 @@ public enum AnnotationRenderer {
         ctx.restoreGState()
     }
 
-    /// 将选区原图与标注合成为全分辨率 Retina `CGImage`（支持圆角裁切与一键美观渐变衬底）
+    /// 将选区原图与标注合成为全分辨率 Retina `CGImage`（支持圆角裁切、快捷水印与一键美观渐变衬底）
     public static func bakeExportImage(
         sampler: PixelSampler,
         selection: CGRect,
@@ -152,7 +152,11 @@ public enum AnnotationRenderer {
         cornerRadiusPt: CGFloat = 0,
         backdropStyle: BackdropStyle = .none,
         backdropAspectRatio: BackdropAspectRatio = .auto,
-        watermarkText: String = ""
+        watermarkText: String = "",
+        watermarkStyle: CollageWatermarkStyle = .none,
+        watermarkOpacity: CGFloat = CaptureWatermarkConfig.defaultOpacity,
+        watermarkSizeScale: CGFloat = CaptureWatermarkConfig.defaultSizeScale,
+        watermarkIsDarkBg: Bool? = nil
     ) -> CGImage? {
         let pxRect = CGRect(
             x: round(selection.minX * imageScale),
@@ -164,8 +168,8 @@ public enum AnnotationRenderer {
         let outW = Int(pxRect.width), outH = Int(pxRect.height)
         guard outW > 0, outH > 0, let cropped = sampler.cgImage.cropping(to: pxRect) else { return nil }
 
-        // 无标注/无圆角/无衬底时：局部选区拷贝为独立紧致缓冲以彻底释放 5K 全屏 CGDataProvider，全屏抓图则直接零重绘返回
-        if annotations.isEmpty && cornerRadiusPt <= 0.5 && backdropStyle == .none {
+        // 无标注/无圆角/无水印/无衬底时：局部选区拷贝为独立紧致缓冲以彻底释放 5K 全屏 CGDataProvider，全屏抓图则直接零重绘返回
+        if annotations.isEmpty && cornerRadiusPt <= 0.5 && backdropStyle == .none && watermarkStyle == .none {
             let isSubRegion = outW * outH < (sampler.width * sampler.height * 3) / 4
             return isSubRegion ? ImageTransform.detachedCopy(cropped) : cropped
         }
@@ -189,14 +193,36 @@ public enum AnnotationRenderer {
         ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: outW, height: outH))
 
         // 2) 切换到与覆盖层一致的「左上角原点 + 逻辑点」坐标系绘制矢量标注
+        ctx.saveGState()
         ctx.translateBy(x: 0, y: CGFloat(outH))
         ctx.scaleBy(x: imageScale, y: -imageScale)
         ctx.translateBy(x: -selection.minX, y: -selection.minY)
         drawAnnotations(in: ctx, annotations: annotations, draft: nil, sampler: sampler, imageScale: imageScale, clipRect: selection)
+        ctx.restoreGState()
+
+        // 3) 标注之上、圆角裁切之内绘制与预览像素级一致的快捷水印（按逻辑点等比放大至物理像素）
+        if watermarkStyle != .none {
+            let isDark = watermarkIsDarkBg ?? CaptureWatermarkConfig.estimateIsDark(sampler: sampler, selection: selection, scale: imageScale)
+            let logicalRect = CGRect(x: 0, y: 0, width: CGFloat(outW) / max(1.0, imageScale), height: CGFloat(outH) / max(1.0, imageScale))
+            ctx.saveGState()
+            ctx.scaleBy(x: max(1.0, imageScale), y: max(1.0, imageScale))
+            CollageOverlaysRenderer.drawWatermark(
+                text: watermarkText,
+                style: watermarkStyle,
+                canvasRect: logicalRect,
+                isDarkBg: isDark,
+                opacity: watermarkOpacity,
+                sizeScale: watermarkSizeScale,
+                ctx: ctx
+            )
+            ctx.restoreGState()
+        }
+
         guard let rawCard = ctx.makeImage() else { return nil }
         return BackdropBeautifier.apply(
             to: rawCard, style: backdropStyle, imageScale: imageScale,
-            innerCornerRadiusPt: cornerRadiusPt, aspectRatio: backdropAspectRatio, watermarkText: watermarkText
+            innerCornerRadiusPt: cornerRadiusPt, aspectRatio: backdropAspectRatio,
+            watermarkText: watermarkStyle == .none ? watermarkText : ""
         )
     }
 

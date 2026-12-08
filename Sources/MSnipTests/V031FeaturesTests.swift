@@ -270,7 +270,7 @@ func testV031Features() {
         check(decodedQA == .saveAndCapture, "未知速览卡模式值应安全回退至默认保存与录屏模式")
     } else { check(false, "QuickAccessDisplayMode 宽松解码不应抛错") }
 
-    // 14) 多图网格拼图、透明底与原生多页 PDF 合并导出
+    // 14) 多图网格拼图与透明底导出
     let c1 = makeSolidTestImage(w: 200, h: 120, r: 0.9, g: 0.2, b: 0.2)
     let c2 = makeSolidTestImage(w: 200, h: 120, r: 0.2, g: 0.7, b: 0.3)
     let c3 = makeSolidTestImage(w: 200, h: 120, r: 0.2, g: 0.4, b: 0.9)
@@ -278,15 +278,6 @@ func testV031Features() {
     if let gridImg = ImageCollageStitcher.stitch(images: [c1, c2, c3], options: gridOpts) {
         check(gridImg.width == 20 * 2 + 200 * 2 + 16 && gridImg.height > 240, "2 列网格拼图尺寸应精准对齐，实际: \(gridImg.width)x\(gridImg.height)")
     } else { check(false, "网格透明底拼图不应失败") }
-    let pdfURL = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-test-merge-\(UUID().uuidString).pdf")
-    defer { try? FileManager.default.removeItem(at: pdfURL) }
-    let pdfOK = ImageCollageStitcher.exportMultiPagePDF(
-        images: [c1, c2, c3], padPx: 16, background: .gradient,
-        watermark: .tiled, watermarkText: "@MSnip", pageNumber: .fraction, to: pdfURL
-    )
-    let pdfBytes = (try? Data(contentsOf: pdfURL)) ?? Data()
-    check(pdfOK && pdfBytes.count > 200 && String(data: pdfBytes.prefix(5), encoding: .ascii) == "%PDF-",
-          "多图合并 PDF（含极光渐变+矢量页码+斜向水印）应输出有效原生 PDF 文件，字节数: \(pdfBytes.count)")
 
     // 15) 极光渐变衬底 + Before/After 角标 + 水印渲染验证
     let proOpts = CollageOptions(
@@ -298,10 +289,6 @@ func testV031Features() {
         check(proImg.width == 32 * 2 + 200 * 2 + 20 && proImg.height == 32 * 2 + 120,
               "极光渐变+对比角标+水印拼图尺寸应精准对齐，实际: \(proImg.width)x\(proImg.height)")
     } else { check(false, "极光渐变+对比角标+水印拼图不应失败") }
-    check(CollagePDFPageNumberStyle.fraction.label(index: 1, total: 5) == "2 / 5"
-          && CollagePDFPageNumberStyle.chinese.label(index: 0, total: 3) == "第 1 页"
-          && CollagePDFPageNumberStyle.none.label(index: 0, total: 3) == nil,
-          "PDF 矢量页码格式化应准确")
 
     // 16) PixelSampler 8-bit 灰度图防越界采样 & ImageTransform.detachedCopy 独立裁剪校验
     let grayCS = CGColorSpaceCreateDeviceGray()

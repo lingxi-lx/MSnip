@@ -294,7 +294,6 @@ extension OverlayView {
             parts.append(toolbar.recordingFormat.badgeTitle)
         } else {
             if cornerRadius > 0.5 { parts.append(L("圆角 %@%", Int((cornerRadiusRatio * 100).rounded()))) }
-            if glowStrength > 0.005 { parts.append(L("发光边 %@%", Int((glowStrength * 100).rounded()))) }
             if let trTag = inPlaceTranslateHUDTag { parts.append(trTag) }
         }
         return (primary, parts.isEmpty ? nil : "· " + parts.joined(separator: " · "))

@@ -279,8 +279,8 @@ extension OverlayView {
     var shouldShowMagnifier: Bool { isMagnifierVisible(at: lastMousePoint) }
 
     func isMagnifierVisible(at point: CGPoint?) -> Bool {
-        guard let pt = point, snapshot.isSamplerReady, bounds.contains(pt), !isEditingText else { return false }
-        let floatingPanels: [NSView] = [toolbar, subbar, sidePills, cornerSlider, saveMenu]
+        guard let pt = point, snapshot.isSamplerReady, bounds.contains(pt), !isEditingText, !watermarkPanel.isEditingInput else { return false }
+        let floatingPanels: [NSView] = [toolbar, subbar, sidePills, cornerSlider, watermarkPanel, saveMenu] + qrBanners
         if floatingPanels.contains(where: { !$0.isHidden && $0.frame.insetBy(dx: -4, dy: -4).contains(pt) }) { return false }
         if toolbar.inPlaceTranslateActive, let sel = selection, sel.contains(pt) { return false }
         if eyedropperActive { return true }

@@ -37,12 +37,20 @@ func testUpdateCheck() {
     check(!UpdateCheck.isNewer(release, than: "1.3.0") && !UpdateCheck.isNewer(release, than: nil) && !UpdateCheck.isNewer(release, than: "dev"),
           "已是更新版本或开发构建时不应提醒")
 
-    // 4) 检查间隔：从没查过或满 24 小时才查，系统时间回拨时立即重查
+    // 4) 检查间隔：默认 24 小时、菜单展开 10 分钟冷却、点击更新前 30 秒新鲜期；从没查过或时间回拨时立即重查
     let now = Date()
+    check(UpdateCheck.menuRefreshInterval == 10 * 60, "菜单展开刷新冷却间隔应为 10 分钟")
+    check(UpdateCheck.preInstallFreshnessWindow == 30, "点击更新前缓存新鲜期应为 30 秒")
     check(UpdateCheck.isDue(lastCheck: nil, now: now), "从没检查过应立即检查")
     check(!UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-3600), now: now), "1 小时前刚查过不应再查")
     check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-25 * 3600), now: now), "超过 24 小时应再查")
     check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(3600), now: now), "上次检查时间在未来（时间回拨）应立即检查")
+    check(UpdateCheck.isDue(lastCheck: nil, now: now, interval: UpdateCheck.menuRefreshInterval), "菜单刷新从未查过应立即检查")
+    check(!UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-599), now: now, interval: UpdateCheck.menuRefreshInterval), "未满 10 分钟冷却不应再查")
+    check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-600), now: now, interval: UpdateCheck.menuRefreshInterval), "满 10 分钟冷却应再查")
+    check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(60), now: now, interval: UpdateCheck.menuRefreshInterval), "菜单刷新遇系统时间回拨应立即检查")
+    check(!UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-29), now: now, interval: UpdateCheck.preInstallFreshnessWindow), "30 秒内缓存视为新鲜，无需二次核验")
+    check(UpdateCheck.isDue(lastCheck: now.addingTimeInterval(-30), now: now, interval: UpdateCheck.preInstallFreshnessWindow), "满 30 秒缓存过期，安装前应重新核验")
 
     // 5) 安装包资产解析与安全边界（架构匹配、可信下载地址、64 位 SHA-256 摘要）
     let armSha = String(repeating: "a", count: 64)

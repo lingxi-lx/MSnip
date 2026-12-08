@@ -79,11 +79,18 @@ public struct VisionWorkerResponse: Equatable, Sendable {
     public let observations: [OCRLineObservation]
     public let barcodes: [String]
     public let sensitiveBoxes: [CGRect]
+    public let barcodeItems: [DetectedBarcode]
 
-    public init(observations: [OCRLineObservation] = [], barcodes: [String] = [], sensitiveBoxes: [CGRect] = []) {
+    public init(
+        observations: [OCRLineObservation] = [],
+        barcodes: [String] = [],
+        sensitiveBoxes: [CGRect] = [],
+        barcodeItems: [DetectedBarcode] = []
+    ) {
         self.observations = observations
-        self.barcodes = barcodes
+        self.barcodes = barcodes.isEmpty && !barcodeItems.isEmpty ? barcodeItems.map(\.payload) : barcodes
         self.sensitiveBoxes = sensitiveBoxes
+        self.barcodeItems = barcodeItems
     }
 
     public func encodeFrame() -> Data {
@@ -100,6 +107,14 @@ public struct VisionWorkerResponse: Equatable, Sendable {
         VisionWorkerCodec.appendU32(UInt32(sensitiveBoxes.count), to: &body)
         for box in sensitiveBoxes {
             VisionWorkerCodec.appendRect(box, to: &body)
+        }
+        if !barcodeItems.isEmpty {
+            VisionWorkerCodec.appendU32(UInt32(barcodeItems.count), to: &body)
+            for item in barcodeItems {
+                VisionWorkerCodec.appendRect(item.box, to: &body)
+                body.append(item.isQRCode ? 1 : 0)
+                VisionWorkerCodec.appendString(item.payload, to: &body)
+            }
         }
 
         var frame = Data(capacity: Self.headerByteSize + body.count)
@@ -144,7 +159,18 @@ public struct VisionWorkerResponse: Equatable, Sendable {
             guard let r = VisionWorkerCodec.readRect(data, &off) else { return nil }
             boxes.append(r)
         }
-        return VisionWorkerResponse(observations: obs, barcodes: codes, sensitiveBoxes: boxes)
+        var items: [DetectedBarcode] = []
+        if off < data.count {
+            guard let itemCount = VisionWorkerCodec.readU32(data, &off) else { return nil }
+            items.reserveCapacity(min(Int(itemCount), 256))
+            for _ in 0..<itemCount {
+                guard let rect = VisionWorkerCodec.readRect(data, &off),
+                      let qrByte = VisionWorkerCodec.readU8(data, &off),
+                      let payload = VisionWorkerCodec.readString(data, &off) else { return nil }
+                items.append(DetectedBarcode(payload: payload, box: rect, isQRCode: qrByte != 0))
+            }
+        }
+        return VisionWorkerResponse(observations: obs, barcodes: codes, sensitiveBoxes: boxes, barcodeItems: items)
     }
 }
 

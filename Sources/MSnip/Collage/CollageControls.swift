@@ -269,7 +269,6 @@ final class CollageColorPickerPopover: NSObject, NSPopoverDelegate, NSTextFieldD
     private var hue: Double = 220
     private var sat: Double = 0.03
     private var val: Double = 0.98
-    private var allowsTransparent = true
     private var suppressHexCallback = false
     var onSelect: ((Selection) -> Void)?
 
@@ -289,9 +288,8 @@ final class CollageColorPickerPopover: NSObject, NSPopoverDelegate, NSTextFieldD
         svSquare = nil; hueBar = nil; hexField = nil; presetGrid = nil
     }
 
-    func show(anchoredTo anchor: NSView, options: CollageOptions, allowsTransparent: Bool, onSelect: @escaping (Selection) -> Void) {
+    func show(anchoredTo anchor: NSView, options: CollageOptions, onSelect: @escaping (Selection) -> Void) {
         closeIfShown()
-        self.allowsTransparent = allowsTransparent
         self.onSelect = onSelect
 
         let initRGB = options.effectiveSolidColor ?? RGBAColor(244, 246, 250)
@@ -332,7 +330,7 @@ final class CollageColorPickerPopover: NSObject, NSPopoverDelegate, NSTextFieldD
 
         root.addSubview(GeekSurfaceView(frame: NSRect(x: 12, y: 188, width: W - 24, height: 1), fill: GeekTheme.divider))
 
-        let grid = CollageSwatchPopoverGrid(frame: NSRect(x: 12, y: 196, width: W - 24, height: 60), allowsTransparent: allowsTransparent)
+        let grid = CollageSwatchPopoverGrid(frame: NSRect(x: 12, y: 196, width: W - 24, height: 60))
         grid.currentSelection = currentSelection(from: options)
         grid.onPick = { [weak self] sel in
             guard let self else { return }
@@ -471,19 +469,16 @@ private final class CollageHueBarView: NSView {
 
 /// 气泡底部双行快捷格（第 1 行：透明 + 7 精选纯色圆点；第 2 行：5 款工作室渐变胶囊）
 private final class CollageSwatchPopoverGrid: NSView {
-    let allowsTransparent: Bool
     var currentSelection: CollageColorPickerPopover.Selection = .solid(RGBAColor(244, 246, 250)) { didSet { needsDisplay = true } }
     var onPick: ((CollageColorPickerPopover.Selection) -> Void)?
     override var isFlipped: Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 
-    init(frame: NSRect, allowsTransparent: Bool) { self.allowsTransparent = allowsTransparent; super.init(frame: frame) }
+    override init(frame: NSRect) { super.init(frame: frame) }
     @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
 
     private var row1Items: [CollageColorPickerPopover.Selection] {
-        var list = CollageColorPickerPopover.quickSolids.map { CollageColorPickerPopover.Selection.solid($0.color) }
-        if allowsTransparent { list.insert(.transparent, at: 0) }
-        return list
+        [.transparent] + CollageColorPickerPopover.quickSolids.map { .solid($0.color) }
     }
 
     override func mouseDown(with event: NSEvent) {

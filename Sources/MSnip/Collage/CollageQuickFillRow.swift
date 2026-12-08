@@ -3,7 +3,7 @@ import Foundation
 import MSnipCore
 
 /// 拼图底色快捷色板：一排圆点，点一下就换底色（纯白、柔灰、暖米、暗炭、极光渐变、透明）。
-/// 任意颜色、其他渐变与吸色仍在色值框打开的弹窗里；PDF 模式没有透明底，透明那一格不显示。
+/// 任意颜色、其他渐变与吸色仍在色值框打开的弹窗里。
 final class CollageQuickFillRow: NSView {
     struct Fill {
         let title: String
@@ -23,14 +23,13 @@ final class CollageQuickFillRow: NSView {
     /// 刚好放下全部圆点（含选中光圈）所需的宽度
     var fittingWidth: CGFloat { CGFloat(visibleFills.count) * Self.dot + CGFloat(max(0, visibleFills.count - 1)) * Self.spacing + 2 }
 
-    var allowsTransparent = true { didSet { if oldValue != allowsTransparent { refreshTooltips(); needsDisplay = true } } }
     var current: CollageColorPickerPopover.Selection? { didSet { needsDisplay = true } }
     var onPick: ((CollageColorPickerPopover.Selection) -> Void)?
     private var hoveredIndex: Int? { didSet { if oldValue != hoveredIndex { needsDisplay = true } } }
     /// 旁白读到的各个色块，数量变化时重建
     private var axItems: [CollageQuickFillAXItem] = []
 
-    var visibleFills: [Fill] { allowsTransparent ? Self.fills : Self.fills.filter { $0.selection != .transparent } }
+    var visibleFills: [Fill] { Self.fills }
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 

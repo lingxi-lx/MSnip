@@ -72,6 +72,10 @@ public enum UpdateCheck {
     public static let repositoryPage = URL(string: "https://github.com/xy-tuoren/MSnip")!
     public static let releasesPage = URL(string: "https://github.com/xy-tuoren/MSnip/releases/latest")!
     public static let checkInterval: TimeInterval = 24 * 3600
+    /// 展开状态栏菜单时静默复核最新版本的冷却间隔（复用 ETag，无更新返回 304 不占限额）
+    public static let menuRefreshInterval: TimeInterval = 10 * 60
+    /// 点击「更新」真正开始下载前的缓存新鲜期：超过此时长先核对一次 `releases/latest`，避免连续发版后误装旧版本
+    public static let preInstallFreshnessWindow: TimeInterval = 30
 
     #if arch(arm64)
     public static let currentArch = "arm64"
@@ -298,11 +302,11 @@ public enum UpdateCheck {
         return cputype == expectedCPU
     }
 
-    /// 距上次成功检查满 24 小时才再查；从没查过，或系统时间被往回调过（上次时间在未来）时立即检查
-    public static func isDue(lastCheck: Date?, now: Date) -> Bool {
+    /// 距上次成功检查满 `interval`（默认 24 小时）才再查；从没查过，或系统时间被往回调过（上次时间在未来）时立即检查
+    public static func isDue(lastCheck: Date?, now: Date, interval: TimeInterval = checkInterval) -> Bool {
         guard let lastCheck else { return true }
         let elapsed = now.timeIntervalSince(lastCheck)
-        return elapsed >= checkInterval || elapsed < 0
+        return elapsed >= interval || elapsed < 0
     }
 
     /// 只有比当前版本新的正式版才提醒；当前版本号读不出来（开发构建）时一律不提醒

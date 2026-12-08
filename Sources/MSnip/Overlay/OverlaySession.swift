@@ -14,7 +14,7 @@ final class OverlaySession {
         case saved(CGImage, CGFloat)
         case quickSaved(CGImage, CGFloat)
         case savedToFolder(CGImage, CGFloat, String)
-        case pinned(CGImage, CGFloat, CGPoint, NSScreen, CGFloat?)
+        case pinned(CGImage, CGFloat, CGPoint, NSScreen)
         case isolatedWindow(CGWindowID, CGFloat, BackdropStyle, Bool, CGPoint, NSScreen)
         case copiedColor(String, RGBAColor, NSPoint)
         case copiedCoordinate(String, NSPoint)
@@ -22,6 +22,7 @@ final class OverlaySession {
         case silentExtractText(CGImage, CGFloat, NSScreen, Bool)
         case recognizeLatex(CGImage, CGFloat, NSScreen)
         case translateText(CGImage, CGFloat, NSScreen, OCRDualPaneSeed?)
+        case openedBarcodeURL(ParsedBarcodePayload, URL)
         case openTranslationSettings
         case startLongShot(NSScreen, CGRect, CGImage?)
         case startRecording(NSScreen, CGRect, CGImage?)
@@ -40,7 +41,7 @@ final class OverlaySession {
     var onCapsuleUpdated: ((Bool) -> Void)?
     var onPrefsUpdated: ((ColorCopyFormat, Bool) -> Void)?
     var onRecordingPrefsUpdated: ((RecordingFormat, Bool) -> Void)?
-    var onGlowStrengthUpdated: ((CGFloat) -> Void)?
+    var onWatermarkConfigUpdated: ((CaptureWatermarkConfig) -> Void)?
     var onQuickSaveInPlace: ((CGImage, CGFloat) -> Void)?
     var onComplete: ((Outcome) -> Void)?
 
@@ -72,7 +73,7 @@ final class OverlaySession {
         translateAutoOpenDualPane: Bool = false,
         backdropAspectRatio: BackdropAspectRatio = .auto,
         backdropWatermark: String = "",
-        pinGlowStrength: CGFloat = 0.45
+        captureWatermark: CaptureWatermarkConfig = CaptureWatermarkConfig()
     ) {
         let mouse = NSEvent.mouseLocation
         let actOpts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
@@ -107,8 +108,14 @@ final class OverlaySession {
             view.translateAutoOpenDualPane = translateAutoOpenDualPane
             view.backdropAspectRatio = backdropAspectRatio
             view.backdropWatermark = backdropWatermark
-            view.defaultPinGlowStrength = pinGlowStrength
-            view.onGlowStrengthChanged = { [weak self] g in self?.onGlowStrengthUpdated?(g) }
+            view.watermarkConfig = captureWatermark
+            view.onWatermarkConfigChanged = { [weak self, weak view] wm in
+                guard let self, let view else { return }
+                self.onWatermarkConfigUpdated?(wm)
+                for sibling in self.views where sibling !== view {
+                    sibling.watermarkConfig = wm
+                }
+            }
             if launchMode == .quickRecord { view.setRecordingMode(true, notifySiblings: false) }
             view.onSelectionActivated = { [weak self] sender in self?.activateView(sender, forClick: true) }
             view.onHoverFocusRequest = { [weak self] sender in
@@ -165,9 +172,9 @@ final class OverlaySession {
                 Self.rememberSelection(rect, on: snap.displayID)
                 self?.finish(.quickSaved(img, scale))
             }
-            view.onFinishPin = { [weak self] img, scale, origin, screen, rect, glowOverride in
+            view.onFinishPin = { [weak self] img, scale, origin, screen, rect in
                 Self.rememberSelection(rect, on: snap.displayID)
-                self?.finish(.pinned(img, scale, origin, screen, glowOverride))
+                self?.finish(.pinned(img, scale, origin, screen))
             }
             view.onFinishIsolatedWindow = { [weak self] winID, scale, backdrop, pin, origin, screen in
                 self?.finish(.isolatedWindow(winID, scale, backdrop, pin, origin, screen))
@@ -193,6 +200,9 @@ final class OverlaySession {
             view.onFinishTranslateWindow = { [weak self] img, scale, scr, rect, seed in
                 Self.lastSelectionByDisplay[snap.displayID] = rect
                 self?.finish(.translateText(img, scale, scr, seed))
+            }
+            view.onFinishOpenBarcodeURL = { [weak self] parsed, url in
+                self?.finish(.openedBarcodeURL(parsed, url))
             }
             view.onOpenTranslationSettings = { [weak self] in self?.finish(.openTranslationSettings) }
             view.onStartLongShot = { [weak self] screen, rect, initialImg in Self.lastSelectionByDisplay[snap.displayID] = rect; self?.finish(.startLongShot(screen, rect, initialImg)) }
@@ -290,6 +300,9 @@ final class OverlaySession {
             v.stopOverlayVSync()
             v.regionDetector.cancelBackgroundWork()
             v.barcodeScanTask?.cancel(); v.barcodeScanTask = nil
+            v.detectedBarcodes.removeAll()
+            v.hideAllQRBanners(clearItems: true)
+            v.watermarkPanel.endTextEditingIfNeeded()
             v.deactivateInPlaceTranslate()
             v.magnifierLegendCache = nil; v.clearSessionCallbacks()
         }

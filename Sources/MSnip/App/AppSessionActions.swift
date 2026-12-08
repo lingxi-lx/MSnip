@@ -155,6 +155,7 @@ extension AppController {
         c.onOptionsChanged = { [weak self] opts in
             guard let self else { return }
             self.config.collageOptions = opts
+            if !opts.watermarkText.isEmpty { self.config.captureWatermark.text = opts.watermarkText }
             self.config.scheduleSave()
         }
         c.onCopyCollage = { [weak self] img, scale in

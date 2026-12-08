@@ -6,8 +6,10 @@ import MSnipCore
 
 /// 覆盖层极速单字母快捷键与鼠标右键取消路由（物理键码优先，中文输入法与大写锁定下同样零延迟生效）
 extension OverlayView {
+    private var isEditingAnyInput: Bool { isEditingText || watermarkPanel.isEditingInput }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard !isEditingText else { return super.performKeyEquivalent(with: event) }
+        guard !isEditingAnyInput else { return super.performKeyEquivalent(with: event) }
         if let pCombo = activePinCombo, KeyCombo.from(event: event) == pCombo { exportAndFinish(mode: .pin); return true }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
@@ -46,7 +48,7 @@ extension OverlayView {
                 shiftTapCandidate = true
             } else if !flags.contains(.shift), shiftTapCandidate {
                 shiftTapCandidate = false
-                if !isEditingText { cycleColorFormat() }
+                if !isEditingAnyInput { cycleColorFormat() }
             } else {
                 shiftTapCandidate = false
             }
@@ -57,7 +59,7 @@ extension OverlayView {
 
     override func keyDown(with event: NSEvent) {
         shiftTapCandidate = false
-        if isEditingText { return }
+        if isEditingAnyInput { return }
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let cmd = flags.contains(.command)
@@ -192,13 +194,14 @@ extension OverlayView {
         case .longShot:   beginLongShot()
         case .record:     if !isRepeat { toggleRecordingMode() }
         case .cornerRadius: toggleCornerRadiusSlider(resetOnly: opt)
+        case .watermark:    toggleWatermarkPanel(resetOnly: opt)
         case .snapWindow:
             if opt { captureCurrentWindowAndFinish(pin: false) } else { snapSelectionToUnderlyingWindow() }
         case .eraser:
             if selection != nil { toggleToolShortcut(.eraser) }
             else if let prev = lastHistorySelection { selection = Geometry.clampRect(prev, within: bounds) }
         case .backdropOrCoord:
-            if selection == nil || shouldShowMagnifier { useRelativeCoordinates.toggle() } else { toggleGlowSlider() }
+            useRelativeCoordinates.toggle()
         case .textCapsule: toggleTextCapsuleMode()
         case .eyedropper:
             if selection == nil, let snap = hoveredAutoRect { selection = snap }
@@ -276,7 +279,8 @@ extension OverlayView {
         if activeTool != nil { activeTool = nil; updateToolbarLayout(); return }
         if selection != nil {
             draftAnnotation = nil
-            cornerRadiusRatio = 0; glowStrength = 0; didAdjustGlow = false
+            cornerRadiusRatio = 0
+            activeWatermarkStyle = .none
             doc = AnnotationDocument(); selection = nil
             if let pt = pointerLocation { lastMousePoint = pt }
             refreshAutoSnapAtCurrentMouse(); syncMagnifierView()
@@ -338,11 +342,14 @@ extension OverlayView {
         exportAndFinish(mode: decision.opensDualPane ? .extractText : .silentOCR(reviewsLongResult: decision.reviewsLongResult))
     }
 
-    func currentExportableImage(for targetRect: CGRect, plainForOCR: Bool, includeGlow: Bool = true) -> CGImage? {
+    func currentExportableImage(for targetRect: CGRect, plainForOCR: Bool) -> CGImage? {
+        let exportWMStyle: CollageWatermarkStyle = plainForOCR ? .none : activeWatermarkStyle
+        let wmText = watermarkConfig.resolvedText()
         let baseImg: CGImage?
         if !plainForOCR, let translated = inPlaceTranslateView?.translatedImage {
-            if cornerRadiusPt > 0.5 {
-                let rPx = min(cornerRadiusPt * snapshot.scaleFactor, CGFloat(min(translated.width, translated.height)) * 0.5)
+            if cornerRadiusPt > 0.5 || exportWMStyle != .none {
+                let s = max(1.0, snapshot.scaleFactor)
+                let rPx = min(cornerRadiusPt * s, CGFloat(min(translated.width, translated.height)) * 0.5)
                 let cs = (translated.colorSpace?.model == .rgb && translated.colorSpace?.supportsOutput == true)
                     ? translated.colorSpace!
                     : ColorSpaces.sRGB
@@ -352,24 +359,36 @@ extension OverlayView {
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                 ) {
                     let rect = CGRect(x: 0, y: 0, width: translated.width, height: translated.height)
-                    ctx.addPath(CGPath(roundedRect: rect, cornerWidth: rPx, cornerHeight: rPx, transform: nil))
-                    ctx.clip(); ctx.draw(translated, in: rect)
+                    if cornerRadiusPt > 0.5 {
+                        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: rPx, cornerHeight: rPx, transform: nil))
+                        ctx.clip()
+                    }
+                    ctx.draw(translated, in: rect)
+                    if exportWMStyle != .none {
+                        let isDark = CaptureWatermarkConfig.estimateIsDark(image: translated)
+                        ctx.saveGState()
+                        ctx.scaleBy(x: s, y: s)
+                        CollageOverlaysRenderer.drawWatermark(
+                            text: wmText, style: exportWMStyle,
+                            canvasRect: CGRect(x: 0, y: 0, width: CGFloat(translated.width) / s, height: CGFloat(translated.height) / s),
+                            isDarkBg: isDark, opacity: watermarkConfig.opacity, sizeScale: watermarkConfig.sizeScale, ctx: ctx
+                        )
+                        ctx.restoreGState()
+                    }
                     baseImg = ctx.makeImage() ?? translated
                 } else { baseImg = translated }
             } else { baseImg = translated }
         } else {
+            let isDark = (exportWMStyle != .none) ? selectionIsDarkForWatermark(sel: targetRect) : nil
             baseImg = AnnotationRenderer.bakeExportImage(
                 sampler: snapshot.sampler, selection: targetRect, imageScale: snapshot.scaleFactor,
-                annotations: doc.objects, cornerRadiusPt: plainForOCR ? 0 : cornerRadiusPt
+                annotations: doc.objects, cornerRadiusPt: plainForOCR ? 0 : cornerRadiusPt,
+                watermarkText: wmText, watermarkStyle: exportWMStyle,
+                watermarkOpacity: watermarkConfig.opacity, watermarkSizeScale: watermarkConfig.sizeScale,
+                watermarkIsDarkBg: isDark
             )
         }
-        guard let img = baseImg else { return nil }
-        if !plainForOCR && includeGlow && glowStrength > 0.005 {
-            return BackdropBeautifier.applyLuminousGlow(
-                to: img, imageScale: snapshot.scaleFactor, glowIntensity: glowStrength, innerCornerRadiusPt: cornerRadiusPt
-            )
-        }
-        return img
+        return baseImg
     }
 
     func cycleColorFormat() {
@@ -398,7 +417,7 @@ extension OverlayView {
         }
         guard let targetRect = selection ?? hoveredAutoRect,
               targetRect.width >= 2, targetRect.height >= 2,
-              let baked = currentExportableImage(for: targetRect, plainForOCR: isPlainOCR, includeGlow: mode != .pin) else { return }
+              let baked = currentExportableImage(for: targetRect, plainForOCR: isPlainOCR) else { return }
 
         switch mode {
         case .copy:            onFinishCopy?(baked, snapshot.scaleFactor, targetRect)
@@ -409,7 +428,7 @@ extension OverlayView {
         case .pin:
             let s = max(1.0, snapshot.scaleFactor)
             let snappedOrigin = CGPoint(x: round(targetRect.minX * s) / s, y: round(targetRect.minY * s) / s)
-            onFinishPin?(baked, snapshot.scaleFactor, snappedOrigin, snapshot.screen, targetRect, didAdjustGlow ? glowStrength : nil)
+            onFinishPin?(baked, snapshot.scaleFactor, snappedOrigin, snapshot.screen, targetRect)
         case .extractText:
             onFinishExtractText?(baked, snapshot.scaleFactor, snapshot.screen, targetRect, nil)
         case .silentOCR(let reviewsLongResult):

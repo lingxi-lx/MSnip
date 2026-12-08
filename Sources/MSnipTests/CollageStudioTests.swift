@@ -45,14 +45,24 @@ func testCollageAlignmentAndAspectRatios() {
         layout: .grid, gridColumns: 3, gapPx: 18, padPx: 40, cornerRadiusPx: 12,
         background: .gradient, customBackgroundColor: RGBAColor(18, 34, 56),
         gradientPreset: .mint, scaleAlignment: .originalCenter, aspectPreset: .standard,
-        cardShadow: false, badge: .beforeAfter, watermark: .tiled, watermarkText: "@MSnipStudio",
-        pdfPageNumber: .fraction
+        cardShadow: false, badge: .beforeAfter, watermark: .tiled, watermarkText: "@MSnipStudio"
     )
     if let encoded = try? JSONEncoder().encode(persisted),
        let decoded = try? JSONDecoder().decode(CollageOptions.self, from: encoded) {
         check(decoded == persisted, "CollageOptions 序列化往返后应与原参数完全一致")
     } else {
         check(false, "CollageOptions JSON 编解码不应失败")
+    }
+    // 兼容旧配置：含历史 pdfPaper / pdfOrientation / pdfPageNumber 字段的 JSON 仍可无损解码
+    if let rawData = try? JSONEncoder().encode(persisted),
+       var dict = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any] {
+        dict["pdfPaper"] = 1; dict["pdfOrientation"] = 2; dict["pdfPageNumber"] = 2
+        if let legacyData = try? JSONSerialization.data(withJSONObject: dict),
+           let decoded = try? JSONDecoder().decode(CollageOptions.self, from: legacyData) {
+            check(decoded == persisted, "旧配置里的历史 PDF 字段应被忽略并正常解码 CollageOptions")
+        } else {
+            check(false, "带历史 PDF 字段的旧 CollageOptions JSON 解码不应失败")
+        }
     }
 
     if let pngData = ClipboardImagePromise.encodePNG(cgImage: small, scaleFactor: 2.0) {
@@ -124,12 +134,4 @@ func testCollageAlignmentAndAspectRatios() {
           "刘海屏 38pt 菜单栏区域点击应命中顶栏关闭带")
     check(!ShelfTriggerGeometry.hitsTopBarDismissBand(point: CGPoint(x: 300, y: 940), screenFrame: testScr, menuBarHeight: 38.0),
           "刘海屏 38pt 菜单栏下方 42pt 处不应误判为顶栏点击")
-
-    // 9) 混合分辨率与细长横幅多页 PDF 导出验证（绝不纵向拉伸矮横幅）
-    let banner = boxImg(1600, 120)
-    let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("msnip-pdf-test-\(UUID().uuidString).pdf")
-    let pdfOK = ImageCollageStitcher.exportMultiPagePDF(images: [small, large, banner], padPx: 24, background: .white, pageNumber: .fraction, to: tmpPDF)
-    let pdfSize = (try? tmpPDF.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-    check(pdfOK && pdfSize > 500, "多页混合分辨率 PDF 应成功生成非空文档")
-    try? FileManager.default.removeItem(at: tmpPDF)
 }

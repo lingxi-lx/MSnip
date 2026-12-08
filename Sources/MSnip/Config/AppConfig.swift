@@ -36,6 +36,7 @@ struct AppConfig: Codable {
     var soundFeedbackEnabled: Bool = false
     var backdropAspectRatio: BackdropAspectRatio = .auto
     var backdropWatermark: String = ""
+    var captureWatermark: CaptureWatermarkConfig = CaptureWatermarkConfig()
     var pinGlowStrength: CGFloat = 0.45
     var topShelfHoverEnabled: Bool = true
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
@@ -51,7 +52,7 @@ struct AppConfig: Codable {
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, textTranslateShowDictionary
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
-        case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark
+        case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark, captureWatermark
         case pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
         case showQuickAccessOverlay, quickAccessMode, collageOptions
     }
@@ -119,6 +120,12 @@ struct AppConfig: Codable {
             ?? (legacyQuickAccess ? .saveAndCapture : .off)
         showQuickAccessOverlay = (quickAccessMode != .off)
         collageOptions = value(CollageOptions.self, .collageOptions) ?? CollageOptions()
+        if let savedWM = value(CaptureWatermarkConfig.self, .captureWatermark) {
+            captureWatermark = savedWM
+        } else {
+            let seed = backdropWatermark.isEmpty ? collageOptions.watermarkText : backdropWatermark
+            captureWatermark = CaptureWatermarkConfig(text: seed)
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -154,6 +161,7 @@ struct AppConfig: Codable {
         try c.encode(soundFeedbackEnabled, forKey: .soundFeedbackEnabled)
         try c.encode(backdropAspectRatio, forKey: .backdropAspectRatio)
         try c.encode(backdropWatermark, forKey: .backdropWatermark)
+        try c.encode(captureWatermark, forKey: .captureWatermark)
         try c.encode(min(1.0, max(0.0, pinGlowStrength)), forKey: .pinGlowStrength)
         try c.encode(topShelfTriggerMode != .manualOnly, forKey: .topShelfHoverEnabled)
         try c.encode(topShelfTriggerMode, forKey: .topShelfTriggerMode)

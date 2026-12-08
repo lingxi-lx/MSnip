@@ -571,12 +571,8 @@ extension PinWindow {
     @objc func scanBarcodeInPin() {
         let img = currentCGImage
         Task { @MainActor in
-            let codes = await VisionTextExtractor.detectBarcodesOffMain(cgImage: img)
-            if let first = codes.first {
-                OverlayView.presentBarcodeToast(first)
-            } else {
-                ToastHUD.show(message: L("贴图中未检测到二维码或条形码"))
-            }
+            let items = await VisionTextExtractor.detectBarcodeItemsOffMain(cgImage: img)
+            BarcodeResultPresenter.presentStandalone(items: items, emptyMessage: L("贴图中未检测到二维码或条形码"))
         }
     }
     @objc func toggleTextHighlights() {

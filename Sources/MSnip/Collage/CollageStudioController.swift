@@ -5,12 +5,10 @@ import ImageIO
 import MSnipCore
 import UniformTypeIdentifiers
 
-/// 精致大画布「拼图与 PDF」工作室（892×568 一体化顶栏浮窗）：
+/// 精致大画布「拼图」工作室（一体化顶栏浮窗）：
 /// 左侧高清大预览画布 + 原窗口内嵌无弹窗图片编辑器（单张素材与合成拼图双阶段裁剪/旋转/11种标注打码）。
 @MainActor
 final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDelegate, ReleasableWindowOwner {
-    enum StudioMode: Int { case collage = 0, pdfMerge = 1 }
-
     static let presets: [(title: String, gap: Int, pad: Int, radius: Int)] = [
         (L("紧贴"), 0, 0, 0),
         (L("适中"), 24, 32, 14),
@@ -29,7 +27,6 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     var rootView, topBarView, topBarDivider: GeekSurfaceView?
     var titleLabel: NSTextField?
     var metaPill: CollageMetaPillView?
-    var modeSeg: GeekSegmentControl?
 
     var canvasView: CollagePreviewCanvasView?
     var stripCard: GeekCardView?
@@ -39,10 +36,10 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     var addClipBtn, addRecentBtn, clearBtn: GeekButton?
 
     var inspectorCard: GeekCardView?
-    var layoutSeg, colsSeg, alignSeg, aspectSeg, badgeSeg, pdfPageNumSeg, watermarkSeg: GeekSegmentControl?
+    var layoutSeg, colsSeg, alignSeg, aspectSeg, badgeSeg, watermarkSeg: GeekSegmentControl?
     var div1, div2, div3, divExport: GeekSurfaceView?
-    var alignLabel, aspectLabel, badgeLabel, watermarkLabel, pdfHintLabel: NSTextField?
-    /// 侧栏分组标题（布局 / 样式 / 角标与水印 / 导出）与导出尺寸一行；分组标题的文字随拼图 / PDF 模式切换
+    var alignLabel, aspectLabel, badgeLabel, watermarkLabel: NSTextField?
+    /// 侧栏分组标题（布局 / 样式 / 角标与水印 / 导出）与导出尺寸一行
     var layoutHeader, styleSection, labelsSection, exportSection, exportCaption: NSTextField?
     var exportScaleRow: CollageFineSliderRow?
     var exportQuickBar: CollageInlinePresetBar?
@@ -53,10 +50,6 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     /// 选了「自定义」时展开间距 / 边距 / 圆角微调；当前数值不属于任何预设时也展开
     var customSpacingExpanded = false
     var showsSpacingSliders: Bool { customSpacingExpanded || Self.presets.firstIndex(where: matchesPreset) == nil }
-    /// PDF 的纸张与方向
-    var paperLabel, orientationLabel: NSTextField?
-    var paperPill: GeekDropdownPill?
-    var orientationSeg: GeekSegmentControl?
     var resetStyleBtn: GeekButton?
     /// 侧栏设置区放在可滚动的容器里，窗口缩小时滚动，底部的复制 / 保存按钮始终固定
     var inspectorScroll: NSScrollView?
@@ -66,11 +59,10 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
     var shadowPill: CollageMiniTogglePill?
     var watermarkField: NSTextField?
     var watermarkBox: GeekInputBox?
-    var copyBtn, annotateBtn, pinBtn, saveBtn, pdfBtn: GeekButton?
+    var copyBtn, annotateBtn, pinBtn, saveBtn: GeekButton?
 
     var items: [CollageSourceItem] = []
     var options = CollageOptions()
-    var studioMode: StudioMode = .collage
     var dragTargetIndex: Int?
 
     var editedCollageOverride: CGImage?
@@ -113,7 +105,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         renderSeq &+= 1; isRenderingPreview = false; hasPendingPreviewRender = false; dragTargetIndex = nil
         colorPopover.closeIfShown(); inlineEditor.dismissInline(); quickLook.close()
         resetCollageEdits(); clearDiscardedBackup(); items.removeAll()
-        canvasView?.previewImage = nil; canvasView?.pdfPages = []
+        canvasView?.previewImage = nil
         stripDocView?.subviews.forEach { $0.removeFromSuperview() }
         onWindowClosed?()
     }
@@ -136,7 +128,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        win.title = L("拼图与 PDF"); win.titleVisibility = .hidden; win.titlebarAppearsTransparent = true
+        win.title = L("拼图"); win.titleVisibility = .hidden; win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.minSize = NSSize(width: 780, height: 504); win.isReleasedWhenClosed = false
         win.quickLook = quickLook
@@ -154,7 +146,7 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
             guard let self else { return }
             if self.inlineEditor.isActive {
                 if case .stitchedCollage = self.inlineEditor.mode { self.inlineEditor.finishWithExport(.copy) }
-            } else if self.studioMode == .collage { self.exportCollage(action: .copy) }
+            } else { self.exportCollage(action: .copy) }
         }
         win.onPasteShortcut = { [weak self] in if let self, !self.inlineEditor.isActive { self.appendFromClipboard() } }
         win.onSaveShortcut = { [weak self] in
@@ -162,32 +154,21 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
             if self.inlineEditor.isActive {
                 if case .stitchedCollage = self.inlineEditor.mode { self.inlineEditor.finishWithExport(.save) }
                 else { self.inlineEditor.commitPrimaryAction() }
-            } else if self.studioMode == .pdfMerge { self.exportPDF() }
-            else { self.exportCollage(action: .save) }
+            } else { self.exportCollage(action: .save) }
         }
 
         let root = GeekSurfaceView(frame: NSRect(x: 0, y: 0, width: 920, height: 600), fill: GeekTheme.windowBg)
         let tBar = GeekSurfaceView(frame: .zero, fill: GeekTheme.barBg); root.addSubview(tBar)
         let tDiv = GeekSurfaceView(frame: .zero, fill: GeekTheme.divider); root.addSubview(tDiv)
-        let tLbl = NSTextField(labelWithString: L("拼图与 PDF")); tLbl.font = .systemFont(ofSize: 12.5, weight: .semibold); tBar.addSubview(tLbl)
+        let tLbl = NSTextField(labelWithString: L("拼图")); tLbl.font = .systemFont(ofSize: 12.5, weight: .semibold); tBar.addSubview(tLbl)
         let mPill = CollageMetaPillView(frame: .zero); tBar.addSubview(mPill)
         tBar.addSubview(inlineEditor.topControlsView)
-
-        let mSeg = GeekSegmentControl(items: [L("拼成一图"), L("多页 PDF")], symbols: ["rectangle.split.2x2", "doc.richtext"], selectedIndex: 0)
-        mSeg.onSelect = { [weak self] idx in
-            guard let self, let next = StudioMode(rawValue: idx) else { return }
-            self.colorPopover.closeIfShown(); self.studioMode = next
-            // 切至 PDF 模式时仅在渲染层把透明底色回退为纯白，不破坏性覆盖用户的拼图透明背景设置
-            self.syncControlsFromOptions(); self.layoutUI(); self.schedulePreviewRender()
-        }
-        tBar.addSubview(mSeg)
 
         let canvas = CollagePreviewCanvasView(frame: .zero)
         canvas.onDropImageURLs = { [weak self] urls in self?.appendImageURLs(urls) }
         canvas.onDropImages = { [weak self] imgs in self?.appendDroppedCGImages(imgs) }
         canvas.onInspectCollage = { [weak self] in self?.openCollagePreview() }
         canvas.onEditCollage = { [weak self] in self?.openCollageEditor() }
-        canvas.onInspectPDFPage = { [weak self] idx in self?.openSourcePreview(startIndex: idx) }
         root.addSubview(canvas)
         root.addSubview(inlineEditor)
         wireInlineEditorCallbacks()
@@ -282,27 +263,6 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         let bSeg = addSeg([L("无"), L("序号"), L("对比")]) { [weak self] idx in
             self?.options.badge = CollageBadgeStyle(rawValue: idx) ?? .none; self?.invalidateCollageEditsAndRender()
         }
-        let ppLbl = addLbl(in: iBody, L("纸张"))
-        let paperPill = GeekDropdownPill(items: CollagePDFPaper.allCases.map(\.title))
-        paperPill.helpText = L("统一页宽会缩放图片。原图大小按 1 像素对应 1 PDF 点分页，另加边距和页码。A4 / Letter 适合打印。")
-        paperPill.setAccessibilityLabel(L("纸张"))
-        iBody.addSubview(paperPill)
-        paperPill.onSelect = { [weak self] idx in
-            guard let self else { return }
-            let paper = CollagePDFPaper.allCases[idx]
-            self.options.pdfPaper = paper == .uniformWidth ? nil : paper
-            self.layoutUI(); self.schedulePreviewRender()
-        }
-        let orLbl = addLbl(in: iBody, L("方向"))
-        let orSeg = addSeg([L("自动"), L("竖版"), L("横版")], tip: L("自动：横图用横版纸、竖图用竖版纸")) { [weak self] idx in
-            guard let self else { return }
-            let o = CollagePDFOrientation(rawValue: idx) ?? .auto
-            self.options.pdfOrientation = o == .auto ? nil : o
-            self.schedulePreviewRender()
-        }
-        let pnSeg = addSeg([L("无"), "1/N", L("第N页")], sel: options.pdfPageNumber.rawValue) { [weak self] idx in
-            self?.options.pdfPageNumber = CollagePDFPageNumberStyle(rawValue: idx) ?? .none; self?.schedulePreviewRender()
-        }
 
         let wLbl = addLbl(in: iBody, L("水印"))
         let wSeg = addSeg([L("关"), L("角落"), L("平铺")]) { [weak self] idx in
@@ -316,8 +276,6 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         let wmBox = GeekInputBox(frame: NSRect(x: 0, y: 0, width: 206, height: 25), field: wmField, placeholder: L("水印文字（留空默认 MSnip）"), mono: false)
         iBody.addSubview(wmBox)
 
-        let pdfHint = NSTextField(wrappingLabelWithString: L("点击底部缩略图左下角 ✎ 可在窗内直接裁剪/打码单页；页码与水印以原生矢量写入。"))
-        pdfHint.font = .systemFont(ofSize: 10.6, weight: .regular); iBody.addSubview(pdfHint)
         let exSec = addSection(L("导出"))
         let exCap = NSTextField(labelWithString: ""); exCap.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
         iBody.addSubview(exCap)
@@ -339,22 +297,20 @@ final class CollageStudioController: NSObject, NSWindowDelegate, NSTextFieldDele
         let anBtn = addBtn(in: iCard, L("标注"), sym: "pencil", style: .subtle, tip: L("直接在当前窗口内对合成拼图画箭头/红框/裁剪/打码")) { [weak self] in self?.openCollageEditor() }
         let pnBtn = addBtn(in: iCard, L("贴图"), sym: "pin", style: .subtle, tip: L("将合成拼图贴到桌面")) { [weak self] in self?.exportCollage(action: .pin) }
         let svBtn = addBtn(in: iCard, L("保存"), sym: "square.and.arrow.down", style: .subtle, tip: L("保存高清拼图文件 (⌘S)")) { [weak self] in self?.exportCollage(action: .save) }
-        let pdBtn = addBtn(in: iCard, L("导出多页 PDF… (⌘S)"), sym: "doc.richtext", style: .accent) { [weak self] in self?.exportPDF() }
 
         win.contentView = root
-        window = win; rootView = root; topBarView = tBar; topBarDivider = tDiv; titleLabel = tLbl; metaPill = mPill; modeSeg = mSeg
+        window = win; rootView = root; topBarView = tBar; topBarDivider = tDiv; titleLabel = tLbl; metaPill = mPill
         canvasView = canvas; stripCard = sCard; stripScrollView = sv; stripDocView = doc; stripDivider = sDiv
         addClipBtn = cBtn; addRecentBtn = rBtn; clearBtn = clrBtn; inspectorCard = iCard
         layoutSeg = lSeg; colsSeg = cSeg; div1 = d1; presetBar = pBar
         gapRow = gRow; padRow = pRow; radiusRow = rdRow; shadowPill = shPill; div2 = d2; customFillBtn = cFill
-        paperLabel = ppLbl; self.paperPill = paperPill; orientationLabel = orLbl; orientationSeg = orSeg
         alignLabel = alLbl; alignSeg = alSeg; aspectLabel = asLbl; aspectSeg = asSeg; div3 = d3
-        badgeLabel = bLbl; badgeSeg = bSeg; pdfPageNumSeg = pnSeg; watermarkLabel = wLbl; watermarkSeg = wSeg
-        watermarkField = wmField; watermarkBox = wmBox; pdfHintLabel = pdfHint; divExport = dExp
+        badgeLabel = bLbl; badgeSeg = bSeg; watermarkLabel = wLbl; watermarkSeg = wSeg
+        watermarkField = wmField; watermarkBox = wmBox; divExport = dExp
         inspectorScroll = iScroll; inspectorBody = iBody; quickFillRow = qFill; resetStyleBtn = rsBtn
         layoutHeader = lyHdr; styleSection = stSec; labelsSection = lbSec; exportSection = exSec
         exportCaption = exCap; exportScaleRow = exRow; exportQuickBar = exQuick
-        copyBtn = cpBtn; annotateBtn = anBtn; pinBtn = pnBtn; saveBtn = svBtn; pdfBtn = pdBtn
+        copyBtn = cpBtn; annotateBtn = anBtn; pinBtn = pnBtn; saveBtn = svBtn
         layoutUI()
     }
 }
@@ -429,7 +385,7 @@ final class CollageLightboxWindow: NSWindow {
 
 // MARK: - 右侧参数检查器控件
 
-/// 拼图工作室素材导入、高清拼图导出与多页 PDF 合并扩展
+/// 拼图工作室素材导入与高清拼图导出扩展
 extension CollageStudioController {
     enum ExportAction { case copy, pin, save }
 
@@ -459,7 +415,6 @@ extension CollageStudioController {
         let barH: CGFloat = 38, editing = inlineEditor.isActive
         titleLabel?.isHidden = editing
         metaPill?.isHidden = editing || (metaPill?.text.isEmpty ?? true)
-        modeSeg?.isHidden = editing
         inlineEditor.topControlsView.isHidden = !editing
         inlineEditor.topControlsView.frame = NSRect(x: 74, y: 0, width: max(200, tBar.bounds.width - 74), height: barH)
         if !editing {
@@ -468,8 +423,6 @@ extension CollageStudioController {
                 GeekTheme.placeCentered(tLbl, x: 78, width: titleW, centerY: barH * 0.5)
             }
             metaPill?.frame = NSRect(x: 78 + titleW + 8, y: GeekTheme.snap((barH - 20) * 0.5), width: metaPill?.fittingWidth() ?? 0, height: 20)
-            let modeW = max(182, modeSeg?.fittingWidth ?? 182)
-            modeSeg?.frame = NSRect(x: tBar.bounds.width - 12 - modeW, y: round((barH - 26) * 0.5), width: modeW, height: 26)
         }
         ResultWindowChrome.alignTrafficLights(in: window, barHeight: barH, customX: [14, 34, 54])
     }
@@ -478,9 +431,8 @@ extension CollageStudioController {
         window?.appearance = GeekTheme.windowAppearance; window?.backgroundColor = GeekTheme.windowBg
         titleLabel?.textColor = GeekTheme.inkPrimary
         [layoutHeader, styleSection, labelsSection, exportSection].forEach { $0?.textColor = GeekTheme.inkPrimary }
-        [alignLabel, aspectLabel, badgeLabel, watermarkLabel, paperLabel, orientationLabel].forEach { $0?.textColor = GeekTheme.inkSecondary }
+        [alignLabel, aspectLabel, badgeLabel, watermarkLabel].forEach { $0?.textColor = GeekTheme.inkSecondary }
         exportCaption?.textColor = GeekTheme.inkMuted; quickFillRow?.needsDisplay = true; customFillBtn?.needsDisplay = true
-        pdfHintLabel?.textColor = GeekTheme.inkMuted
         [rootView, topBarView, topBarDivider, metaPill, canvasView, stripDivider, div1, div2, div3, divExport].forEach { $0?.needsDisplay = true }
     }
 
@@ -488,11 +440,9 @@ extension CollageStudioController {
         if let lIdx = CollageLayoutMode.allCases.firstIndex(of: options.layout) { layoutSeg?.selectedIndex = lIdx }
         colsSeg?.selectedIndex = min(2, max(0, options.gridColumns - 2))
         gapRow?.intValue = options.gapPx; padRow?.intValue = options.padPx; radiusRow?.intValue = Int(options.cornerRadiusPx)
-        paperPill?.selectedIndex = CollagePDFPaper.allCases.firstIndex(of: options.pdfPaper ?? .uniformWidth) ?? 0
-        orientationSeg?.selectedIndex = (options.pdfOrientation ?? .auto).rawValue
         shadowPill?.isOn = options.cardShadow
         alignSeg?.selectedIndex = options.scaleAlignment.rawValue; aspectSeg?.selectedIndex = options.aspectPreset.rawValue
-        badgeSeg?.selectedIndex = options.badge.rawValue; pdfPageNumSeg?.selectedIndex = options.pdfPageNumber.rawValue
+        badgeSeg?.selectedIndex = options.badge.rawValue
         watermarkSeg?.selectedIndex = options.watermark.rawValue; watermarkField?.stringValue = options.watermarkText
         syncExportScaleControls()
         syncFillControls()
@@ -502,7 +452,6 @@ extension CollageStudioController {
     /// 色板高亮当前底色；色板里没有的颜色或渐变显示在「更多颜色」按钮上
     func syncFillControls() {
         let current = currentBackgroundSelection
-        quickFillRow?.allowsTransparent = (studioMode == .collage)
         quickFillRow?.current = current
         let inQuick = current.map { sel in quickFillRow?.visibleFills.contains { $0.selection == sel } ?? false } ?? false
         customFillBtn?.custom = inQuick ? nil : current
@@ -510,7 +459,7 @@ extension CollageStudioController {
 
     func presentBgColorPopover() {
         guard let anchor = customFillBtn else { return }
-        colorPopover.show(anchoredTo: anchor, options: options, allowsTransparent: studioMode == .collage) { [weak self] sel in
+        colorPopover.show(anchoredTo: anchor, options: options) { [weak self] sel in
             self?.applyBackgroundSelection(sel)
         }
     }
@@ -528,7 +477,7 @@ extension CollageStudioController {
     /// 当前底色对应的色板选项（任意自定义色在色板里没有对应项，就不高亮）
     var currentBackgroundSelection: CollageColorPickerPopover.Selection? {
         switch options.background {
-        case .transparent: return studioMode == .collage ? .transparent : .solid(RGBAColor(255, 255, 255))
+        case .transparent: return .transparent
         case .gradient: return .gradient(options.gradientPreset)
         default: return options.effectiveSolidColor.map { .solid($0) }
         }
@@ -669,49 +618,15 @@ extension CollageStudioController {
         }
     }
 
-    func exportPDF() {
-        let imgs = items.map(\.cgImage), opts = options, bg = opts.background == .transparent ? .white : opts.background
-        guard !imgs.isEmpty else { return }
-        let panel = NSSavePanel(); panel.allowedContentTypes = [.pdf]
-        let tf = DateFormatter(); tf.dateFormat = "yyyyMMdd-HHmmss"
-        panel.nameFieldStringValue = L("MSnip-合并文档-%@.pdf", tf.string(from: Date()))
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task { @MainActor in
-            let ok = await Task.detached(priority: .userInitiated) {
-                ImageCollageStitcher.exportMultiPagePDF(images: imgs, padPx: opts.padPx, background: bg, customBackgroundColor: opts.customBackgroundColor,
-                                                        gradientPreset: opts.gradientPreset, watermark: opts.watermark, watermarkText: opts.watermarkText, pageNumber: opts.pdfPageNumber,
-                                                        paper: opts.pdfPaper ?? .uniformWidth, orientation: opts.pdfOrientation ?? .auto, to: url)
-            }.value
-            if ok {
-                ToastHUD.show(message: L("✓ 已合并导出 %@ 页 PDF 文档", imgs.count), subtitle: url.lastPathComponent,
-                              actionTitle: L("在访达中显示"), onAction: { ClipboardAndSave.revealInFinder(url) })
-            } else { ToastHUD.show(message: L("导出 PDF 失败")) }
-        }
-    }
-
     func makeSourceItem(title: String, cgImage: CGImage, scaleFactor: CGFloat) -> CollageSourceItem {
         let thumb = ImageOrientationLoader.makeThumbnailNSImage(from: cgImage, maxPixelSize: 240)
         return CollageSourceItem(title: title, cgImage: cgImage, scaleFactor: scaleFactor, thumbnail: thumb)
     }
 
     func schedulePreviewRender() {
-        renderSeq &+= 1; let isPDF = (studioMode == .pdfMerge)
+        renderSeq &+= 1
         onOptionsChanged?(options)
-        canvasView?.isPDFMode = isPDF
-        canvasView?.pdfBgStyle = options.background == .transparent ? .white : options.background
-        canvasView?.pdfCustomBgColor = options.customBackgroundColor; canvasView?.pdfGradientPreset = options.gradientPreset
-        canvasView?.pdfPageNumStyle = options.pdfPageNumber
-        canvasView?.pdfWatermarkStyle = options.watermark; canvasView?.pdfWatermarkText = options.watermarkText
         canvasView?.showsCheckerboard = (options.background == .transparent)
-        if isPDF {
-            let layouts = CollagePDFPageLayout.pages(for: items.map(\.cgImage), paper: options.pdfPaper ?? .uniformWidth,
-                                                     orientation: options.pdfOrientation ?? .auto, padPx: options.padPx, pageNumber: options.pdfPageNumber)
-            canvasView?.pdfPages = zip(items, layouts).map { ($0.thumbnail, $1) }
-            hasPendingPreviewRender = false
-            metaPill?.text = items.isEmpty ? "" : L("共 %@ 页 · 原图无损", items.count)
-            layoutTopBarMeta(); return
-        }
-        canvasView?.pdfPages = []
         if let edited = editedCollageOverride {
             hasPendingPreviewRender = false
             canvasView?.previewImage = edited
@@ -730,7 +645,7 @@ extension CollageStudioController {
     private func runNextCoalescedPreviewRender() {
         hasPendingPreviewRender = false
         let seq = renderSeq, imgs = items.map(\.cgImage), opts = options
-        guard !imgs.isEmpty, studioMode == .collage, editedCollageOverride == nil else {
+        guard !imgs.isEmpty, editedCollageOverride == nil else {
             isRenderingPreview = false; return
         }
         isRenderingPreview = true

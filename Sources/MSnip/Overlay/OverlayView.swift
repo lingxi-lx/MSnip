@@ -12,6 +12,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     let subbar = ToolbarSubbarView()
     let sidePills = OverlaySidePillsView()
     let cornerSlider = OverlayCornerSliderView()
+    let watermarkPanel = OverlayWatermarkPanelView()
+    var qrBanners: [OverlayQRBannerView] = []
     let saveMenu = OverlaySaveMenuView()
     let caliperView = OverlayCaliperLayerView()
     let magnifierView = OverlayMagnifierLayerView()
@@ -32,7 +34,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onFinishSave: ((CGImage, CGFloat, CGRect) -> Void)?
     var onFinishSaveToFolder: ((CGImage, CGFloat, String, CGRect) -> Void)?
     var onQuickSaveInPlace: ((CGImage, CGFloat, CGRect) -> Void)?
-    var onFinishPin: ((CGImage, CGFloat, CGPoint, NSScreen, CGRect, CGFloat?) -> Void)?
+    var onFinishPin: ((CGImage, CGFloat, CGPoint, NSScreen, CGRect) -> Void)?
     var onFinishIsolatedWindow: ((CGWindowID, CGFloat, BackdropStyle, Bool, CGPoint, NSScreen) -> Void)?
     var onFinishCopyColor: ((String, RGBAColor, NSPoint) -> Void)?
     var onFinishCopyText: ((String, NSPoint) -> Void)?
@@ -40,6 +42,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onFinishSilentOCR: ((CGImage, CGFloat, NSScreen, CGRect, Bool) -> Void)?
     var onFinishRecognizeLatex: ((CGImage, CGFloat, NSScreen, CGRect) -> Void)?
     var onFinishTranslateWindow: ((CGImage, CGFloat, NSScreen, CGRect, OCRDualPaneSeed?) -> Void)?
+    var onFinishOpenBarcodeURL: ((ParsedBarcodePayload, URL) -> Void)?
     var onOpenTranslationSettings: (() -> Void)?
     var onStartLongShot: ((NSScreen, CGRect, CGImage?) -> Void)?
     var onStartRecording: ((NSScreen, CGRect, CGImage?) -> Void)?
@@ -51,7 +54,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onAutoSnapToggled: ((Bool) -> Void)?
     var onRecordingPrefsChanged: ((RecordingFormat, Bool) -> Void)?
     var onRecordingModeChanged: ((Bool) -> Void)?
-    var onGlowStrengthChanged: ((CGFloat) -> Void)?
+    var onWatermarkConfigChanged: ((CaptureWatermarkConfig) -> Void)?
     var isRecordingMode: Bool { toolbar.isRecordingMode }
     var quickLaunchMode: OverlayQuickLaunchMode = .standard
     var canvasKeyMap: [CanvasAction: String] = CanvasAction.defaultMap
@@ -60,8 +63,15 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var ocrAutoPolicy: OCRAutoOpenPolicy = .defaultPolicy
     var translateAutoOpenDualPane: Bool = false
     var backdropAspectRatio: BackdropAspectRatio = .auto; var backdropWatermark: String = ""
-    var defaultPinGlowStrength: CGFloat = 0.45; var didAdjustGlow: Bool = false
+    var watermarkConfig = CaptureWatermarkConfig()
+    var activeWatermarkStyle: CollageWatermarkStyle = .none {
+        didSet { sidePills.hasWatermark = (activeWatermarkStyle != .none || activeSideSlider == .watermark) }
+    }
+    var cachedSelectionIsDark: (rect: CGRect, isDark: Bool)?
     var magnifierLegendCache: (key: String, image: CGImage)?; var barcodeScanTask: Task<Void, Never>?
+    var detectedBarcodes: [DetectedBarcode] = []
+    var dismissedBarcodeIndices: Set<Int> = []
+    var hoveredBarcodeIndex: Int?
     var cachedInPlaceTranslate: (rect: CGRect, docCount: Int, seed: OCRDualPaneSeed)?
     var copiedAnnotation: Annotation?; var pasteCascadeCount: Int = 0
 
@@ -70,10 +80,10 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         onFinishSave = nil; onFinishSaveToFolder = nil; onQuickSaveInPlace = nil; onFinishPin = nil
         onFinishIsolatedWindow = nil; onFinishCopyColor = nil; onFinishCopyText = nil
         onFinishExtractText = nil; onFinishSilentOCR = nil; onFinishRecognizeLatex = nil
-        onFinishTranslateWindow = nil; onOpenTranslationSettings = nil; onStartLongShot = nil
+        onFinishTranslateWindow = nil; onFinishOpenBarcodeURL = nil; onOpenTranslationSettings = nil; onStartLongShot = nil
         onStartRecording = nil; onCancel = nil; onStyleChanged = nil; onCapsuleChanged = nil
-        onPrefsChanged = nil; onRecordingPrefsChanged = nil; onRecordingModeChanged = nil; onGlowStrengthChanged = nil
-        onAutoSnapToggled = nil
+        onPrefsChanged = nil; onRecordingPrefsChanged = nil; onRecordingModeChanged = nil
+        onWatermarkConfigChanged = nil; onAutoSnapToggled = nil
     }
 
     func keyUpper(_ action: CanvasAction) -> String {
@@ -102,14 +112,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             syncGPUChromeLayers()
             if (oldValue > 0.005) != (cornerRadiusRatio > 0.005) { needsDisplay = true }
             else if let sel = selection { setNeedsDisplay(selectionDirtyBounds(for: sel)) }
-        }
-    }
-    var glowStrength: CGFloat = 0 {
-        didSet {
-            sidePills.hasGlow = (glowStrength > 0.005 || activeSideSlider == .glow)
-            if activeSideSlider == .glow { cornerSlider.ratio = glowStrength }
-            syncGPUChromeLayers()
-            if let sel = selection { setNeedsDisplay(selectionDirtyBounds(for: sel)) }
         }
     }
     var cornerRadiusPt: CGFloat {
@@ -148,6 +150,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         didSet {
             if selection != oldValue {
                 cachedInPlaceTranslate = nil
+                cachedSelectionIsDark = nil
+                detectedBarcodes = []
+                dismissedBarcodeIndices.removeAll()
+                hoveredBarcodeIndex = nil
+                hideAllQRBanners(clearItems: true)
             }
             if selection != nil { stopSnapGlide() } else { manualToolbarOrigin = nil }
             updateToolbarLayout()
@@ -281,9 +288,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     }
 
     private func drawLockedSelectionBody(ctx: CGContext, clip: CGRect, sel: CGRect, activeRadius: CGFloat) {
-        if !isRecordingMode {
-            drawLiveGlowFrameIfNeeded(ctx: ctx, sel: sel, cornerRadius: activeRadius)
-        }
         if !isRecordingMode, sel.intersects(clip), inPlaceTranslateView == nil {
             ctx.saveGState()
             if activeRadius > 0.5 {
@@ -295,9 +299,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
                 skipIndex: editingExistingIndex, sampler: snapshot.sampler,
                 imageScale: snapshot.scaleFactor, clipRect: sel
             )
+            drawLiveWatermarkIfNeeded(in: ctx, sel: sel)
             ctx.restoreGState()
         }
         drawSelectionChrome(ctx: ctx, sel: sel, cornerRadius: activeRadius)
+        drawDetectedBarcodeHighlights(in: ctx, sel: sel)
         if !isRecordingMode, inPlaceTranslateView == nil, dragOp == nil,
            let hIdx = hoveredObjectIndex, hIdx != selectedObjectIndex, doc.objects.indices.contains(hIdx) {
             AnnotationEditChrome.drawHoverPreview(for: doc.objects[hIdx], in: ctx)
@@ -347,7 +353,7 @@ extension OverlayView {
     }
 
     func selectionDirtyBounds(for rect: CGRect) -> CGRect {
-        let pad: CGFloat = (glowStrength > 0.005) ? ceil(14.0 + 22.0 * glowStrength) : 14.0
+        let pad: CGFloat = 14.0
         return CGRect(
             x: rect.minX - pad,
             y: rect.minY - 40 - pad,
@@ -397,6 +403,8 @@ extension OverlayView {
         if !subbar.isHidden { rects.append(subbar.frame) }
         if !sidePills.isHidden { rects.append(sidePills.frame) }
         if !cornerSlider.isHidden { rects.append(cornerSlider.frame) }
+        if !watermarkPanel.isHidden { rects.append(watermarkPanel.frame) }
+        for b in qrBanners where !b.isHidden { rects.append(b.frame) }
         return rects
     }
 
@@ -442,6 +450,8 @@ extension OverlayView {
             subbar.isHidden = true
             sidePills.isHidden = true
             cornerSlider.isHidden = true
+            watermarkPanel.isHidden = true
+            hideAllQRBanners()
             saveMenu.isHidden = true
             caliperView.isHidden = true
             if let trV = inPlaceTranslateView, let sel = selection { trV.frame = sel }
@@ -463,7 +473,7 @@ extension OverlayView {
         subbar.textCapsule = style.textCapsule
 
         sidePills.hasCorner = (cornerRadiusRatio > 0.005 || activeSideSlider == .corner)
-        sidePills.hasGlow = (glowStrength > 0.005 || activeSideSlider == .glow)
+        sidePills.hasWatermark = (activeWatermarkStyle != .none || activeSideSlider == .watermark)
 
         guard let sel = selection, sel.width >= 6, sel.height >= 6 else {
             toolbar.isHidden = true
@@ -471,6 +481,8 @@ extension OverlayView {
             sidePills.isHidden = true
             activeSideSlider = nil
             cornerSlider.isHidden = true
+            watermarkPanel.isHidden = true
+            hideAllQRBanners()
             isSaveMenuVisible = false
             saveMenu.isHidden = true
             return
@@ -504,6 +516,7 @@ extension OverlayView {
         if isRecordingMode {
             sidePills.isHidden = true
             activeSideSlider = nil; cornerSlider.isHidden = true
+            watermarkPanel.isHidden = true; hideAllQRBanners()
             isSaveMenuVisible = false; saveMenu.isHidden = true
             syncSnapOverlayLayersOnly()
             return
@@ -527,9 +540,8 @@ extension OverlayView {
         }
         sidePills.setFrameOrigin(NSPoint(x: round(px), y: round(py)))
 
-        if let sliderMode = activeSideSlider {
-            cornerSlider.mode = sliderMode
-            cornerSlider.ratio = (sliderMode == .glow) ? glowStrength : cornerRadiusRatio
+        if activeSideSlider == .corner {
+            cornerSlider.ratio = cornerRadiusRatio
             cornerSlider.isHidden = false
             let sSz = OverlayCornerSliderView.barSize
             let preferRightX = sidePills.frame.maxX + 8
@@ -537,12 +549,12 @@ extension OverlayView {
             let sx = (preferRightX + sSz.width + 6 <= bounds.width)
                 ? preferRightX
                 : max(6, min(altLeftX, bounds.width - sSz.width - 6))
-            let anchorOffsetY: CGFloat = (sliderMode == .glow) ? (OverlaySidePillsView.pillSize + OverlaySidePillsView.gap) : 0
-            let sy = min(max(safeTop, sidePills.frame.minY + anchorOffsetY - 1), safeBottom - sSz.height)
+            let sy = min(max(safeTop, sidePills.frame.minY + OverlaySidePillsView.slotCenterY(0) - sSz.height * 0.5), safeBottom - sSz.height)
             cornerSlider.setFrameOrigin(NSPoint(x: round(sx), y: round(sy)))
         } else {
             cornerSlider.isHidden = true
         }
+        repositionWatermarkAndQRPanels(sel: sel, safeTop: safeTop, safeBottom: safeBottom)
 
         if isSaveMenuVisible {
             saveMenu.isHidden = false
@@ -570,9 +582,13 @@ extension OverlayView {
         stopSnapGlide()
         activeSideSlider = nil
         cornerRadiusRatio = 0
-        glowStrength = 0
-        didAdjustGlow = false
+        activeWatermarkStyle = .none
+        detectedBarcodes = []
+        dismissedBarcodeIndices.removeAll()
+        hoveredBarcodeIndex = nil
         cornerSlider.isHidden = true
+        watermarkPanel.isHidden = true
+        hideAllQRBanners(clearItems: true)
         isSaveMenuVisible = false
         saveMenu.isHidden = true
         caliperActive = false
@@ -637,33 +653,5 @@ extension OverlayView {
             sy = max(safeTop, aboveY)
         }
         subbar.setFrameOrigin(NSPoint(x: round(sx), y: round(sy)))
-    }
-
-    func drawLiveGlowFrameIfNeeded(ctx: CGContext, sel: CGRect, cornerRadius: CGFloat) {
-        let s = min(1.0, max(0.0, glowStrength))
-        guard s > 0.005 else { return }
-        let pad: CGFloat = ceil(10.0 + 18.0 * s)
-        let outer = sel.insetBy(dx: -pad, dy: -pad)
-        let innerPath = cornerRadius > 0.5
-            ? CGPath(roundedRect: sel, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-            : CGPath(rect: sel, transform: nil)
-        let blur: CGFloat = 3.0 + 10.0 * s
-
-        ctx.saveGState()
-        ctx.addRect(outer)
-        ctx.addPath(innerPath)
-        ctx.clip(using: .evenOdd)
-        ctx.setShadow(offset: .zero, blur: blur, color: NSColor.white.withAlphaComponent(0.45 + 0.45 * s).cgColor)
-        ctx.setFillColor(NSColor.white.cgColor)
-        ctx.addPath(innerPath)
-        ctx.fillPath()
-        ctx.restoreGState()
-
-        ctx.saveGState()
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.32 + 0.42 * s).cgColor)
-        ctx.setLineWidth(1.0)
-        ctx.addPath(innerPath)
-        ctx.strokePath()
-        ctx.restoreGState()
     }
 }

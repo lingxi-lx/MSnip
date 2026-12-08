@@ -10,7 +10,7 @@
   <!-- Left Card: App Size Comparison -->
   <rect x="14" y="14" width="450" height="282" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="34" y="42" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">macOS 体积对比（线性比例）</text>
-  <text x="34" y="60" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" fill="#64748B">越短越轻 · 主流截图工具公开安装包 / 解压体积</text>
+  <text x="34" y="60" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" fill="#64748B">越短越轻 · 主流 macOS 截图工具公开体积</text>
   
     <rect x="26" y="73" width="426" height="47" rx="10" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
     <text x="38" y="90" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="13" font-weight="700" fill="#2563EB">MSnip</text>
@@ -47,8 +47,8 @@
 
   <!-- Right Card: Bundle Anatomy & Runtime Metrics -->
   <rect x="480" y="14" width="466" height="282" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="502" y="42" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">MSnip 3.4 MB 内部占比与性能实测</text>
-  <text x="502" y="60" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" fill="#64748B">arm64 本机实测 · 0 第三方库 / 运行时 / 浏览器内核</text>
+  <text x="502" y="42" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">3.4 MB 构成与运行实测</text>
+  <text x="502" y="60" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" fill="#64748B">arm64 本机实测 · 无第三方框架或运行时</text>
 
   <!-- Stacked composition bar -->
   <rect x="502" y="78" width="422" height="13" rx="6.5" fill="#EEF2F6"/>
@@ -58,7 +58,7 @@
 
   <!-- Composition Legend -->
   <circle cx="508" cy="109" r="4" fill="#0C6EF3"/>
-  <text x="518" y="113" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" font-weight="600" fill="#1E293B">Mach-O 二进制 3.3 MB (97.3%)</text>
+  <text x="518" y="113" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11" font-weight="600" fill="#1E293B">Mach-O 可执行文件 3.3 MB (97.3%)</text>
 
   <circle cx="508" cy="129" r="4" fill="#6366F1"/>
   <text x="518" y="133" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="10.8" fill="#64748B">矢量图标 38 KB</text>
@@ -67,23 +67,23 @@
   <text x="630" y="133" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="10.8" fill="#64748B">LZMA 译文 36 KB</text>
 
   <circle cx="758" cy="129" r="4" fill="#CBD5E1"/>
-  <text x="768" y="133" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="10.8" fill="#64748B">外部依赖 0 KB</text>
+  <text x="768" y="133" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="10.8" fill="#64748B">第三方依赖 0 KB</text>
 
   
     <rect x="502" y="152" width="205" height="63" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
     <text x="514" y="175" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="15.5" font-weight="700" fill="#2563EB">32 MB</text>
-    <text x="514" y="192" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">常驻待机物理内存</text>
-    <text x="514" y="207" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">macOS footprint 实测值</text>
+    <text x="514" y="192" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">常驻待机内存</text>
+    <text x="514" y="207" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">macOS footprint 实测</text>
     <rect x="719" y="152" width="205" height="63" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
     <text x="731" y="175" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="15.5" font-weight="700" fill="#10B981">0.0%</text>
-    <text x="731" y="192" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">常驻待机 CPU</text>
-    <text x="731" y="207" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">纯事件驱动 · 零后台轮询</text>
+    <text x="731" y="192" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">待机 CPU 占用</text>
+    <text x="731" y="207" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">事件驱动，无后台轮询</text>
     <rect x="502" y="224" width="205" height="63" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
     <text x="514" y="247" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="15.5" font-weight="700" fill="#6366F1">25s 退出</text>
-    <text x="514" y="264" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">识字子进程自动回收</text>
-    <text x="514" y="279" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">归还 ~100 MB 神经模型内存</text>
+    <text x="514" y="264" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">识字子进程回收</text>
+    <text x="514" y="279" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">归还约 100 MB 模型内存</text>
     <rect x="719" y="224" width="205" height="63" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
     <text x="731" y="247" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="15.5" font-weight="700" fill="#D97706">≤ 3.6 MB</text>
-    <text x="731" y="264" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">CI 体积硬守门</text>
-    <text x="731" y="279" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">-Osize · 关窗即释 · 零驻留</text>
+    <text x="731" y="264" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">打包体积上限</text>
+    <text x="731" y="279" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="9.8" fill="#64748B">超过上限自动中断构建</text>
 </svg>

@@ -4,12 +4,12 @@
 
 # MSnip
 
-**A pure native macOS screenshot & translation tool in 3.4 MB**
+**A native macOS screenshot & translation tool in 3.4 MB**
 
-**≈ Snipaste-style capture & pins + Bob-style selection translation + bidirectional scrolling capture, draw-while-recording and offline OCR**
+**≈ Snipaste-style capture & pins + Bob-style selection translation + scrolling capture, recording and offline OCR**
 
-Capture & annotate · Pin to desktop · Scrolling capture · Shelf & collage · Live-markup GIF / MP4 recording · OCR & Multi-QR · Offline translation · Math to LaTeX<br/>
-All in one zero-dependency menu bar app. Captures stay on your Mac by default; source-available and free for personal use.
+Capture & annotate · Pin to desktop · Scrolling capture · Shelf & collage · GIF / MP4 recording · OCR & QR · Offline translation · Math to LaTeX<br/>
+All in one menu bar app with zero third-party dependencies. Captures stay on your Mac by default; source-available and free for personal use.
 
 <p>
   <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
@@ -24,7 +24,7 @@ All in one zero-dependency menu bar app. Captures stay on your Mac by default; s
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**🌐 Website**](https://msnip.online/?lang=en) · [**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [Comparison & Footprint](#how-it-compares) · [In action](#see-it-in-action) · [Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README_ZH.md)
+[**🌐 Website**](https://msnip.online/?lang=en) · [**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [How it compares](#how-it-compares) · [In action](#see-it-in-action) · [Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README_ZH.md)
 
 </div>
 
@@ -32,75 +32,59 @@ All in one zero-dependency menu bar app. Captures stay on your Mac by default; s
 
 [![Press ⌥A to capture a TypeScript error, mark the failing expression with a box, an arrow and a note, copy it, then press ⌘V in Terminal to paste the screenshot's file path](docs/showcase/hero-en.gif)](docs/showcase/README.md)
 
-<p align="center"><sub><b>Built for AI terminals &amp; fast developer loops:</b> capture and mark up an error, copy it, and <code>⌘V</code> in a terminal pastes a temporary PNG path for Claude Code or Codex to read directly; in chat apps and documents, <code>⌘V</code> pastes the image itself. <a href="docs/showcase/README.md">More workflows</a></sub></p>
+<p align="center"><sub>Capture and mark up an error, copy it, and <code>⌘V</code> in a terminal pastes the image path for Claude Code or Codex to read; in chat apps and documents, <code>⌘V</code> pastes the image itself. <a href="docs/showcase/README.md">More workflows</a></sub></p>
 
 <a id="how-it-compares"></a>
-## Comparison, Performance &amp; Footprint
+## How it compares
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/footprint-en-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/showcase/footprint-en-light.svg" />
-  <img src="docs/showcase/footprint-en-light.svg" width="100%" alt="MSnip 3.4 MB macOS app size comparison, bundle breakdown, and measured idle performance" />
+  <img src="docs/showcase/footprint-en-light.svg" width="100%" alt="MSnip 3.4 MB macOS app size comparison, bundle breakdown, and measured idle memory" />
 </picture>
 
-### How MSnip fits in 3.4 MB on disk and 32 MB at idle
+MSnip has no third-party dependencies. It relies only on built-in macOS frameworks (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), without bundling Electron, Qt, ONNX, or `ffmpeg`. On Apple silicon (arm64), the unpacked app is 3.4 MB (1.6 MB zipped): 3.3 MB (97.3%) is the stripped executable, 38 KB is the generated icon, 36 KB is the LZMA-compressed localization file, and about 16 KB is metadata and signature.
 
-- **97.3% pure app code, 0 third-party dependencies**: `Package.swift` has `0` external dependencies and links only system macOS frameworks (`AppKit`, `ScreenCaptureKit`, `Vision`, `VideoToolbox`, `Accelerate`, `Translation`) — no bundled Electron, Qt, ONNX or `ffmpeg`. On Apple silicon (`arm64`), the entire unpacked bundle is **3.4 MB** (**1.6 MB** zipped): **3.3 MB (97.3%)** stripped Mach-O binary, **38 KB (1.1%)** procedural palette-PNG vector `.icns`, **36 KB (1.0%)** LZMA-compressed localization table, and **~16 KB** plist &amp; signature.
-- **Compiler-level size tuning &amp; CI hard gates**: Release builds use `-Osize`, LLVM `-machine-outliner-reruns=1` and symbol stripping, while avoiding bloated generic SIMD specializations; both local packaging and CI enforce strict bundle caps (`arm64 ≤ 3.6 MB`, `x86_64 ≤ 5.0 MB`).
-- **Zero-residency memory model (32 MB idle footprint / 0.0% CPU)**: Fully event-driven menu bar app with zero background polling; full-screen bitmaps and buffers are freed immediately after each capture, scroll stitch or recording; Settings, Collage, OCR, Math and Permission Guide windows are **deallocated on close** via `OnDemandWindowSlot` (guarded by an automated leak check in debug audits).
-- **Isolated heavy work &amp; hardware streaming**: Offline Vision OCR, QR scanning and redaction run in an on-demand `--vision-worker` subprocess that **exits after 25 s idle**, returning **~100 MB** of neural model RAM to macOS; MP4 recordings stream directly through hardware VideoToolbox H.264, and long GIFs stream to disk with LZ4 so RAM stays flat.
+Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size check on every local build and CI run (up to 3.6 MB on arm64, 5.0 MB on x86_64). In the menu bar, it idles at around 32 MB of physical memory and 0% CPU with no background polling. Full-screen bitmaps and temporary buffers are freed as soon as a capture, scroll stitch, or recording ends, and windows such as Settings, Collage, OCR, Math, and the Permission Guide are released when closed. Offline Vision OCR, QR detection, and redaction run in an on-demand helper process that exits after 25 seconds of idle time, returning roughly 100 MB of model memory to macOS. MP4 recordings use hardware H.264, and long GIFs stream to disk with LZ4 instead of growing in memory.
 
-### Performance &amp; footprint
-
-> Compiled from each product's website and public macOS installers (December 2026) at list prices. "—" means not mentioned or unsupported. Please [open an issue](https://github.com/xy-tuoren/MSnip/issues) if anything is out of date.
-
-| Dimension | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Tech stack / runtime** | System native | Native Swift | Cross-platform C++ / Qt | Native Swift / AppKit | Cross-platform C++ / Qt + ONNX / OpenCV | **Pure native Swift (0 third-party deps)** |
-| **macOS package / unpacked size** | Built-in | ~2–3 MB (DMG) | ~37 MB (DMG) | ~49 MB download / ~70 MB unpacked | ~132 MB (DMG) / ~280 MB unpacked | **1.6 MB zip / 3.4 MB unpacked** (arm64) |
-| **Idle RAM / CPU** | System managed | Very low | Very low | Low (cloud sync service) | Very low | **32 MB footprint · 0.0% CPU · zero polling** |
-| **OCR memory reclamation** | System service | Apple Vision | Bundled model | Apple Vision | Bundled ONNX runtime | **On-demand worker exits after 25 s idle, returning ~100 MB** |
-| **Recording encode &amp; long-clip RAM** | Hardware encode | — | — | Native encode | Bundled codecs | **Hardware H.264 MP4; LZ4 disk-streamed GIF** |
-| **Source available / size gate** | — | — | — | — | — | **✓ CI enforces strict app size cap &amp; window dealloc** |
-
-### Feature comparison
+> Basic capture, markup, and desktop pins are common across most tools, so the table below compares size, memory, and key capabilities (compiled from official sites and public macOS installers in December 2026 at list prices; "—" means not mentioned or unsupported; please [open an issue](https://github.com/xy-tuoren/MSnip/issues) if anything is out of date).
 
 | | macOS built-in | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Price** | Free | Free to use, $12 license | Free for personal use, Pro from $8.99 | $35 one-time (1 year of updates) | Free basic, membership ¥80/year | **Free for personal and noncommercial use** |
-| **Platforms** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
-| **Pin to desktop** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
+| **Price** | Free | Free / $12 | Free / Pro $8.99+ | $35 (1 yr updates) | Free / ¥80/yr | **Free for personal use** |
+| **Size &amp; stack** | Built-in | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **3.4 MB · Native Swift (0 deps)** |
+| **Idle &amp; OCR memory** | System managed | Apple Vision | Bundled model | Cloud sync · Vision | Bundled ONNX | **32 MB idle / 0% CPU; OCR exits after 25 s** |
 | **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal (bidirectional)** |
-| **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ MP4 + GIF, live markup + lossless trim** |
+| **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ H.264 MP4 + LZ4 GIF, live markup &amp; trim** |
 | **Text recognition (OCR)** | after opening in Preview | ✓ | ✓ Pro | ✓ | ✓ | **✓ offline, Table to Markdown / cloud &amp; vision LLM** |
-| **QR / barcode scanning** | — | ✓ | — | — | ✓ | **✓ simultaneous multi-QR pills + one-click Wi-Fi** |
-| **Screenshot &amp; text translation** | after opening in Preview | — | — | — | ✓ membership (screenshot) | **✓ offline in-place / side-by-side / selection / parallel / replace** |
-| **Math to LaTeX** | — | — | — | — | ✓ membership | **✓ basic offline + cloud / vision LLM with KaTeX** |
-| **Detect and redact sensitive info** | — | — | — | — | ✓ | **✓ offline one-click local redaction (keys / email / phone)** |
-| **Paste as an image path in terminals** | — | — | — | — | — | **✓ (ready for Claude Code / Codex)** |
+| **QR / barcode scanning** | — | ✓ | — | — | ✓ | **✓ multi-QR floating pills + Wi-Fi password copy** |
+| **Screenshot &amp; text translation** | after opening in Preview | — | — | — | ✓ paid (screenshot) | **✓ offline in-place / side-by-side / selection / parallel / replace** |
+| **Math to LaTeX** | — | — | — | — | ✓ paid | **✓ basic offline + cloud &amp; vision LLM** |
+| **Detect and redact sensitive info** | — | — | — | — | ✓ | **✓ offline one-click local redaction** |
+| **Paste image path in terminals** | — | — | — | — | — | **✓** |
 
-- **Which one fits**: macOS built-in or Snipaste is great for basic captures and pins; Shottr shines for minimal pixel measuring and quick markup; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover Windows + Mac; **MSnip fits** when you want captures and pins, quick watermarks, selection/in-place/multi-engine translation, bidirectional scrolling capture, draw-while-recording + trimming, offline OCR &amp; multi-QR scanning, LaTeX, local redaction and AI terminal path pasting together in one source-available native app of **3.4 MB** with zero dependencies, no account and no telemetry.
+- **Which one fits**: macOS built-in or Snipaste works well for basic captures and pins; Shottr fits minimal pixel measuring and quick markup; CleanShot X adds cloud hosting and share links; Snipaste and PixPin cover both Windows and Mac. If you want captures, pins, watermarks, offline translation, scrolling capture, recording, OCR, QR scanning, LaTeX, local redaction, and terminal image-path pasting together in one 3.4 MB native app with no plugins and no account, MSnip is built for that.
 
 <a id="see-it-in-action"></a>
 ## See it in action
 
-Recorded live on macOS using [msnip.online](https://msnip.online/?lang=en) plus sample code and config files. [Full bilingual gallery](docs/showcase/README.md) · [Download the 7 translation clips (MP4s in a ZIP)](docs/showcase/outputs/translation-clips.zip?raw=true)
+Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sample code and config files. [Full bilingual gallery](docs/showcase/README.md) · [Download the 7 translation clips (MP4s in a ZIP)](docs/showcase/outputs/translation-clips.zip?raw=true)
 
-### 1. Built for developers &amp; daily power users
+### Everyday tools
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a id="one-click-redaction"></a>
       <b>One-click local redaction</b><br/>
-      <sub>Select <code>cat .env</code> output and click Redact: API keys, emails, phone and card numbers are pixelated offline on your Mac while variable names stay readable (<code>⌘Z</code> to undo).</sub><br/><br/>
+      <sub>Select <code>cat .env</code> output and click Redact: API keys, emails, phone and card numbers are pixelated locally while variable names stay readable (<code>⌘Z</code> to undo).</sub><br/><br/>
       <a href="docs/showcase/stills/redaction-en.png"><img src="docs/showcase/stills/redaction-en.png" width="100%" alt="The API key, email address and phone number in a terminal's .env output are pixelated"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="multi-qr-watermark"></a>
-      <b>Simultaneous multi-QR pills &amp; quick watermark</b><br/>
-      <sub>Frame multiple QR codes to get a centered Live-Text-style micro-pill above each code (open links or copy Wi-Fi credentials), while toggling rounded corners and a live tiled watermark from the 3-button side pill.</sub><br/><br/>
-      <a href="docs/showcase/stills/multi-qr-watermark-en.png"><img src="docs/showcase/stills/multi-qr-watermark-en.png" width="100%" alt="Two QR codes detected simultaneously with centered micro-pills above each code and live tiled watermark"/></a>
+      <b>Multi-QR pills &amp; quick watermark</b><br/>
+      <sub>Frame multiple QR codes to get a compact pill above each code to open links or copy Wi-Fi credentials; the three side buttons handle corners, watermarks, and window snapping.</sub><br/><br/>
+      <a href="docs/showcase/stills/multi-qr-watermark-en.png"><img src="docs/showcase/stills/multi-qr-watermark-en.png" width="100%" alt="Two QR codes detected simultaneously with centered pills above each code and a live tiled watermark"/></a>
     </td>
   </tr>
   <tr>
@@ -113,45 +97,45 @@ Recorded live on macOS using [msnip.online](https://msnip.online/?lang=en) plus 
     <td width="50%" valign="top">
       <a id="math-to-latex"></a>
       <b>Math to LaTeX</b><br/>
-      <sub>Select an equation and press <code>⇧T</code>. Compare the original on the left against the live KaTeX preview and LaTeX source on the right, then copy with delimiters.</sub><br/><br/>
+      <sub>Select an equation and press <code>⇧T</code>. Compare the original on the left against the live preview and LaTeX source on the right, then copy.</sub><br/><br/>
       <a href="docs/showcase/latex-en.gif"><img src="docs/showcase/latex-en.gif" width="100%" alt="Select the softmax equation and press ⇧T: the result window shows the original, a rendered preview and the LaTeX source"/></a>
     </td>
   </tr>
 </table>
 
-### 2. Built-in offline &amp; multi-engine translation (replaces a standalone translator)
+### Offline &amp; multi-engine translation
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a id="translate-in-place"></a>
       <b>Translate screenshots in place</b><br/>
-      <sub>Select foreign text and press <code>Y</code> to paint Apple offline translation right over the original background; hold to compare, or press <code>⌥Y</code> for <a href="docs/showcase/translate-side-by-side-en.gif">side-by-side view</a>.</sub><br/><br/>
+      <sub>Select foreign text and press <code>Y</code> to paint Apple offline translation over the original background; hold to compare, or press <code>⌥Y</code> for <a href="docs/showcase/translate-side-by-side-en.gif">side-by-side view</a>.</sub><br/><br/>
       <a href="docs/showcase/translate-in-place-en.gif"><img src="docs/showcase/translate-in-place-en.gif" width="100%" alt="Selecting the Chinese FAQ on msnip.online and pressing Y translates it cleanly into English right in place"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="parallel-translation"></a>
-      <b>Parallel multi-engine, LLM polish &amp; selection popup</b><br/>
-      <sub>Press <code>⌥X</code> or click the <a href="docs/showcase/selection-translate-en.webp">floating selection button</a> to compare Apple offline (38 ms) and DeepSeek side by side — plus Polish, Fix, Explain and <code>⌥↩</code> paste back. <a href="#selection-button-help">Button missing?</a></sub><br/><br/>
+      <b>Selection translation &amp; parallel engines</b><br/>
+      <sub>Press <code>⌥X</code> or click the <a href="docs/showcase/selection-translate-en.webp">floating button</a> to compare Apple offline (38 ms) and DeepSeek side by side, with Polish, Fix, Explain, and <code>⌥↩</code> paste back. <a href="#selection-button-help">Button missing?</a></sub><br/><br/>
       <a href="docs/showcase/stills/parallel-translate-en.png"><img src="docs/showcase/stills/parallel-translate-en.png" width="100%" alt="Dark-mode text translation window comparing Apple Translation (38 ms) and DeepSeek (310 ms) side by side with Translate, Polish, Fix, Explain and Paste Back"/></a>
     </td>
   </tr>
 </table>
 
-### 3. Desktop pins, bidirectional scrolling capture, live-markup recording &amp; Shelf
+### Pins, scrolling capture, recording &amp; Shelf
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a id="pin-to-desktop"></a>
       <b>Pin to desktop</b><br/>
-      <sub>Press <code>P</code> to float any capture above all windows with smooth scroll-to-zoom, opacity, click-through, Live Text selection and <code>⌘-drag</code> out as PNG.</sub><br/><br/>
+      <sub>Press <code>P</code> to float any capture above all windows with scroll-to-zoom, opacity, click-through, Live Text selection, and <code>⌘-drag</code> out as PNG.</sub><br/><br/>
       <a href="docs/showcase/pin-window-en.gif"><img src="docs/showcase/pin-window-en.gif" width="100%" alt="Capturing dark metric cards and pressing P pins them floating above the light FAQ page with scroll-wheel zoom"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="scrolling-capture"></a>
       <b>Bidirectional scrolling capture</b><br/>
-      <sub>Press <code>⌥F</code> and scroll vertically or horizontally in either direction: sticky headers and sidebars are stripped automatically with a live viewport preview. <a href="docs/showcase/outputs/trail-log.png">Full 832 × 1688 PNG</a></sub><br/><br/>
+      <sub>Press <code>⌥F</code> and scroll vertically or horizontally in either direction; sticky headers and sidebars are removed automatically with a live preview. <a href="docs/showcase/outputs/trail-log.png">Full 832 × 1688 PNG</a></sub><br/><br/>
       <a href="docs/showcase/scrolling-capture.webp"><img src="docs/showcase/scrolling-capture.webp" width="100%" alt="The field log scrolls to station 18 as the preview grows, followed by the exported image"/></a>
     </td>
   </tr>
@@ -159,13 +143,13 @@ Recorded live on macOS using [msnip.online](https://msnip.online/?lang=en) plus 
     <td width="50%" valign="top">
       <a id="draw-while-recording"></a>
       <b>Draw while recording</b><br/>
-      <sub>Hardware H.264 MP4 &amp; LZ4 disk-streamed GIF with 8 live annotation tools (persistent or 2.6 s laser auto-fade) baked directly into the video, plus <a href="docs/showcase/record-and-trim-en.webp">lossless trimming</a>. <a href="docs/showcase/outputs/swatch-recording-en.mp4?raw=true">Trimmed MP4</a></sub><br/><br/>
+      <sub>Hardware H.264 MP4 and LZ4 disk-streamed GIF with 8 live annotation tools (persistent or 2.6 s fade) baked into the video, plus <a href="docs/showcase/record-and-trim-en.webp">lossless trimming</a>. <a href="docs/showcase/outputs/swatch-recording-en.mp4?raw=true">Trimmed MP4</a></sub><br/><br/>
       <a href="docs/showcase/recording-ink-en.webp"><img src="docs/showcase/recording-ink-en.webp" width="100%" alt="The recording pen circles the Indigo hex code, then the exported MP4 plays back the same stroke"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="top-shelf"></a><a id="open-the-shelf-from-the-menu-bar"></a>
-      <b>Top Shelf &amp; ordered image collage</b><br/>
-      <sub>Rest the pointer at the top screen edge to slide down the Shelf, then <code>⌘-click</code> cards in order to stitch them into a clean collage. <a href="docs/showcase/outputs/coast-atlas-en.png">Finished atlas</a></sub><br/><br/>
+      <b>Top Shelf &amp; image collage</b><br/>
+      <sub>Move the pointer to the top screen edge to slide down the Shelf, then <code>⌘-click</code> cards in order to stitch them into a collage. <a href="docs/showcase/outputs/coast-atlas-en.png">Finished atlas</a></sub><br/><br/>
       <a href="docs/showcase/top-shelf-en.webp"><img src="docs/showcase/top-shelf-en.webp" width="100%" alt="The Shelf slides down and the three maps receive numbered badges in the order they are selected"/></a>
     </td>
   </tr>
@@ -416,7 +400,7 @@ They may want the same shortcuts. Settings › Shortcuts can scan for conflicts 
 <details>
 <summary><strong>How is it only 3.4 MB?</strong></summary>
 
-Many screenshot tools ship an Electron or Qt runtime, a browser engine, ONNX or `ffmpeg`. MSnip uses only frameworks built into macOS (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), builds with `-Osize`, LLVM Outliner and stripped symbols, generates its 38 KB palette-optimized icon in code, and compresses its English localization table to 36 KB with LZMA. Packaging and CI refuse any build over the size cap (see [Comparison, Performance &amp; Footprint](#how-it-compares) above).
+Many screenshot tools ship an Electron or Qt runtime, a browser engine, ONNX or `ffmpeg`. MSnip uses only frameworks built into macOS (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), builds with `-Osize`, LLVM Outliner and stripped symbols, generates its 38 KB palette-optimized icon in code, and compresses its English localization table to 36 KB with LZMA. Packaging and CI refuse any build over the size cap (see [How it compares](#how-it-compares) above).
 
 </details>
 

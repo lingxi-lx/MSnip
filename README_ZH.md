@@ -6,12 +6,12 @@
 
 <sub>麦截，取「Mac 截图」的谐音</sub>
 
-**3.4 MB 的纯原生 macOS 截图与翻译工具**
+**3.4 MB 的原生 macOS 截图与翻译工具**
 
-**≈ Snipaste 的截图贴图 + Bob 的划词翻译 + 双向长截图、边录边画与离线识字**
+**≈ Snipaste 的截图贴图 + Bob 的划词翻译 + 双向长截图、录屏标注与离线识字**
 
-截图标注 · 桌面贴图 · 双向长截图 · 暂存架与拼图 · GIF / MP4 边录边画 · OCR / 多码扫码 · 离线翻译 · 公式识别<br/>
-都在一个 0 第三方依赖的菜单栏应用里。截图默认不出本机，源码公开，个人免费。
+截图标注 · 桌面贴图 · 双向长截图 · 暂存架与拼图 · GIF / MP4 录屏 · OCR 与扫码 · 离线翻译 · 公式识别<br/>
+都在一个菜单栏应用里，没有第三方依赖。截图默认不出本机，源码公开，个人免费。
 
 <p>
   <a href="https://github.com/xy-tuoren/MSnip/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/xy-tuoren/MSnip?style=flat-square&label=release&color=0C6EF3"></a>
@@ -26,7 +26,7 @@
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**🌐 官网**](https://msnip.online/) · [**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [对比与性能优化](#和常见截图工具比较) · [优势实录](#操作实录) · [安装](#安装) · [核心功能](#核心功能) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README.md)
+[**🌐 官网**](https://msnip.online/) · [**⬇️ 下载最新版**](https://github.com/xy-tuoren/MSnip/releases/latest) · [功能与性能对比](#和常见截图工具比较) · [操作实录](#操作实录) · [安装](#安装) · [核心功能](#核心功能) · [快捷键](#快捷键) · [常见问题](#常见问题) · [English](README.md)
 
 </div>
 
@@ -34,10 +34,10 @@
 
 [![按 ⌥A 截下 TypeScript 报错面板，框出出错的表达式并加上箭头和说明，复制后在终端按 ⌘V，贴出的是这张截图的文件路径](docs/showcase/hero.gif)](docs/showcase/README.md)
 
-<p align="center"><sub><b>专为 AI 终端与效率流打磨：</b>截下报错并标注，复制后在终端按 <code>⌘V</code> 直接贴出临时 PNG 路径供 Claude Code、Codex 读取；在聊天软件与文档里按 <code>⌘V</code> 贴出的是原图。<a href="docs/showcase/README.md">查看完整操作实录</a></sub></p>
+<p align="center"><sub>截下报错并标注，复制后在终端按 <code>⌘V</code> 直接贴出图片路径，Claude Code、Codex 可直接读取；在聊天软件与文档里按 <code>⌘V</code> 贴出的是原图。<a href="docs/showcase/README.md">查看完整操作实录</a></sub></p>
 
 <a id="和常见截图工具比较"></a>
-## 对比、性能与占比优化
+## 功能与性能对比
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/showcase/footprint-zh-dark.svg" />
@@ -45,115 +45,99 @@
   <img src="docs/showcase/footprint-zh-light.svg" width="100%" alt="MSnip 3.4 MB 体积对比、内部文件占比与常驻性能实测" />
 </picture>
 
-### 为什么 3.4 MB 装得下这么多功能，待机还只有 32 MB？
+MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），不打包 Electron、Qt、ONNX 或 `ffmpeg`。arm64 版本解压后共 3.4 MB（Zip 1.6 MB）：可执行文件占 3.3 MB（97.3%），代码生成的图标 38 KB，LZMA 压缩的英文译文表 36 KB，其余约 16 KB 是清单和签名。
 
-- **97.3% 是纯业务代码，0 第三方依赖**：`Package.swift` 外部依赖为 `0`，只调用 macOS 原生框架（`AppKit` / `ScreenCaptureKit` / `Vision` / `VideoToolbox` / `Accelerate` / `Translation`），不捆绑 Electron、Qt、ONNX 或 `ffmpeg`。arm64 解压总大小 **3.4 MB**（Zip **1.6 MB**）：裁切后的 Mach-O 二进制 **3.3 MB（97.3%）**、程序生成的调色板矢量 `.icns` **38 KB（1.1%）**、LZMA 压缩的英文译文表 **36 KB（1.0%）**，其余约 **16 KB** 为清单与签名。
-- **编译器级瘦身 + CI 体积硬守门**：Release 启用 `-Osize`、LLVM `-machine-outliner-reruns=1` 与符号剥离，绕开会膨胀数十 KB 的泛型 SIMD 特化；本地打包与 CI 强制守门体积上限（`arm64 ≤ 3.6 MB`、`x86_64 ≤ 5.0 MB`），超标直接阻断构建。
-- **零驻留内存架构（待机 32 MB / CPU 0.0%）**：菜单栏常驻纯事件驱动、零后台轮询；截图、长截图与录屏结束即释放全屏位图与临时缓存；设置、拼图、识字、公式与权限引导窗口全部**关窗即销毁控制器**，由离屏回归审计自动校验无循环引用残留。
-- **重负载隔离回收 + 硬件流式编码**：Vision 离线识字、扫码与打码在按需拉起的 `--vision-worker` 子进程中执行，**闲置 25 秒自动退出**，把神经模型占用的约 **~100 MB** 内存完整还给系统；MP4 录屏直走 VideoToolbox 硬件 H.264，长 GIF 走 LZ4 磁盘流式暂存，长录不涨内存。
+编译时启用 `-Osize`、LLVM Outliner 和符号裁剪，本地打包与 CI 都会校验体积上限（arm64 不超过 3.6 MB，x86_64 不超过 5.0 MB）。平时常驻菜单栏待机物理内存约 32 MB、CPU 0%，没有后台轮询；截图、长截图和录屏结束后会立即释放全屏位图和临时缓存，设置、拼图、识字、公式与权限引导窗口关闭即销毁。离线的 Vision 识字、扫码和打码运行在按需启动的子进程里，闲置 25 秒自动退出，把约 100 MB 的模型内存还给系统；MP4 录屏走硬件 H.264，长 GIF 走 LZ4 磁盘暂存，录久了内存也不会跟着涨。
 
-### 性能与轻量化对比
-
-> 根据各产品官网与 macOS 公开安装包整理（2026 年 12 月），价格按官网原价。「—」表示官网未提及或不支持。如有出入欢迎[提 Issue](https://github.com/xy-tuoren/MSnip/issues) 指正。
-
-| 维度 | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **技术栈 / 运行时** | 系统原生 | 原生 Swift | 跨平台 C++ / Qt | 原生 Swift / AppKit | 跨平台 C++ / Qt + ONNX / OpenCV | **纯原生 Swift（0 第三方依赖）** |
-| **macOS 安装包 / 解压体积** | 系统内置 | ~2–3 MB（DMG） | ~37 MB（DMG） | ~49 MB 下载 / ~70 MB 解压 | ~132 MB（DMG）/ ~280 MB 解压 | **1.6 MB Zip / 3.4 MB 解压**（arm64） |
-| **待机内存 / CPU** | 系统托管 | 极低 | 极低 | 低（含云同步服务） | 极低 | **32 MB 物理内存 · 0.0% CPU · 零轮询** |
-| **OCR / 识字内存回收** | 由系统服务托管 | 系统 Vision | 内置模型 | 系统 Vision | 内置 ONNX 运行时 | **独立子进程按需启动，闲置 25s 自动退出归还 ~100 MB** |
-| **录屏编码与长录内存** | 系统硬件编码 | — | — | 原生编码 | 内置编解码库 | **硬件 H.264 MP4；GIF 走 LZ4 磁盘流式暂存** |
-| **源码公开 / 体积守门** | — | — | — | — | — | **✓ 每次构建强制校验体积上限与窗口释放** |
-
-### 核心功能对比
+> 基础截图、标注和桌面贴图各家大多已支持，下表主要对比体积、内存和特色功能（整理自 2026 年 12 月官网与公开安装包，价格按原价，「—」表示未提及或不支持，如有出入欢迎[提 Issue](https://github.com/xy-tuoren/MSnip/issues)）。
 
 | | macOS 自带 | Shottr | Snipaste | CleanShot X | PixPin | **MSnip** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **价格** | 免费 | 可免费使用，买断 $12 | 个人免费，Pro $8.99 起 | 买断 $35（含 1 年更新） | 基础免费，会员 ¥80/年 | **个人与非商用免费** |
-| **平台** | macOS | macOS | Windows / macOS / Linux | macOS | Windows / macOS | macOS |
-| **桌面贴图** | — | ✓ | ✓ | ✓ | ✓ | **✓** |
-| **滚动长截图** | — | ✓ | — | ✓ 纵向 + 横向 | ✓ | **✓ 纵向 + 横向（双向拼接）** |
-| **录屏** | ✓ 视频 | — | — | ✓ 视频 + GIF | ✓ 视频 + GIF | **✓ MP4 + GIF，边录边画 + 无损裁剪** |
+| **价格** | 免费 | 免费 / $12 | 免费 / Pro $8.99 起 | $35（含 1 年更新） | 免费 / 会员 ¥80/年 | **个人免费** |
+| **体积与技术栈** | 系统内置 | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **3.4 MB · 原生 Swift（0 依赖）** |
+| **待机与识字内存** | 系统托管 | 系统 Vision | 内置模型 | 含云服务 · Vision | 内置 ONNX | **待机 32 MB / 0% CPU；识字 25s 退出还内存** |
+| **滚动长截图** | — | ✓ | — | ✓ 纵 + 横 | ✓ | **✓ 纵 + 横（双向拼接）** |
+| **录屏** | ✓ 视频 | — | — | ✓ 视频 + GIF | ✓ 视频 + GIF | **✓ H.264 MP4 + LZ4 GIF，边录边画与裁剪** |
 | **文字识别（OCR）** | 用「预览」打开后可用 | ✓ | ✓ Pro | ✓ | ✓ | **✓ 离线，支持表格转 Markdown / 云与视觉模型** |
-| **二维码 / 条码识别** | — | ✓ | — | — | ✓ | **✓ 同屏多码居中微气泡 + Wi-Fi 一键提取** |
-| **截图翻译 & 划词翻译** | 用「预览」打开后可用 | — | — | — | ✓ 会员（截图） | **✓ 离线原位 / 双栏 / 划词 / 多引擎并行 / 回填** |
-| **公式转 LaTeX** | — | — | — | — | ✓ 会员 | **✓ 离线基础 + 云/视觉模型 KaTeX 精排** |
-| **自动识别并打码敏感信息** | — | — | — | — | ✓ | **✓ 本机离线一键打码（Key / 邮箱 / 手机）** |
-| **终端里粘贴为图片路径** | — | — | — | — | — | **✓（Claude Code / Codex 直读）** |
+| **二维码 / 条码** | — | ✓ | — | — | ✓ | **✓ 同屏多码气泡 + Wi-Fi 密码提取** |
+| **截图与划词翻译** | 用「预览」打开后可用 | — | — | — | ✓ 会员（截图） | **✓ 离线原位 / 双栏 / 划词 / 多引擎并行 / 回填** |
+| **公式转 LaTeX** | — | — | — | — | ✓ 会员 | **✓ 离线基础 + 云与视觉模型** |
+| **自动识别并打码** | — | — | — | — | ✓ | **✓ 本机离线一键打码** |
+| **终端粘贴图片路径** | — | — | — | — | — | **✓** |
 
-- **按需选择**：只需基础截图贴图选系统自带或 Snipaste；只需极简像素测量与标注选 Shottr；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows + Mac 选 Snipaste 或 PixPin；如果希望在**一个 3.4 MB、零依赖、无账号无遥测的纯原生应用**里同时拥有截图贴图、快捷水印、划词/原位/多引擎翻译、双向长截图、边录边画、离线 OCR/多码扫码、LaTeX、一键打码与 AI 终端贴图路径，MSnip 正好适合。
+- **按需选择**：只需基础截图贴图选系统自带或 Snipaste；只需极简像素测量与标注选 Shottr；需要云空间与团队分享链接选 CleanShot X；需要跨 Windows 和 Mac 选 Snipaste 或 PixPin；如果你希望在一个 3.4 MB 的原生应用里把截图贴图、水印、离线翻译、长截图、录屏裁剪、OCR / 扫码、公式识别、一键打码和终端贴图路径都解决掉，不装多余插件也不需要账号，MSnip 会比较顺手。
 
 <a id="操作实录"></a>
-## 核心优势实录
+## 操作实录
 
-以下素材均为 MSnip 本机实录（演示取景自 [msnip.online](https://msnip.online/) 与虚构代码/配置）。[完整双语实录](docs/showcase/README.md) · [翻译素材包（7 段 MP4）](docs/showcase/outputs/translation-clips.zip?raw=true)
+以下素材均为 MSnip 本机实录（取景自 [msnip.online](https://msnip.online/) 与虚构代码/配置）。[完整双语实录](docs/showcase/README.md) · [翻译素材包（7 段 MP4）](docs/showcase/outputs/translation-clips.zip?raw=true)
 
-### 1. 开发者与高频办公杀手锏
+### 常用效率功能
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a id="一键打码"></a>
       <b>本机一键隐私打码</b><br/>
-      <sub>框选 <code>cat .env</code> 输出一键遮盖密钥、邮箱、手机号与卡号，变量名依然清晰，全程不出本机，<code>⌘Z</code> 撤回。</sub><br/><br/>
+      <sub>框选 <code>cat .env</code> 输出一键打码，密钥、邮箱、手机号和卡号都在本机自动遮住，变量名依然清晰，<code>⌘Z</code> 可撤回。</sub><br/><br/>
       <a href="docs/showcase/stills/redaction.png"><img src="docs/showcase/stills/redaction.png" width="100%" alt="终端 .env 输出中的 API Key、邮箱和手机号已被马赛克遮住"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="多码识别与水印"></a>
-      <b>同屏多码微气泡 + 快捷水印</b><br/>
-      <sub>框选同时命中多张二维码时，每张码正上方各自浮出极简微气泡（直达链接 / 一键复制 Wi-Fi）；右侧三联胶囊顺手加圆角与平铺水印。</sub><br/><br/>
-      <a href="docs/showcase/stills/multi-qr-watermark.png"><img src="docs/showcase/stills/multi-qr-watermark.png" width="100%" alt="同屏识别两张二维码并在每张码正上方浮出独立微气泡，右侧三联胶囊开启圆角与平铺水印"/></a>
+      <b>多码识别与快捷水印</b><br/>
+      <sub>框选命中多张二维码时，每张码上方各弹出一个小气泡，可直接打开链接或复制 Wi-Fi 密码；右侧三个按钮可顺手加圆角和水印。</sub><br/><br/>
+      <a href="docs/showcase/stills/multi-qr-watermark.png"><img src="docs/showcase/stills/multi-qr-watermark.png" width="100%" alt="同屏识别两张二维码并在每张码上方浮出独立小气泡，右侧开启圆角与平铺水印"/></a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <a id="表格识字"></a>
-      <b>表格识字一键转 Markdown</b><br/>
-      <sub>框住表格按 <code>T</code> 离线识别，点左下角「复制表格」按原行列结构直接粘贴为 Markdown / TSV 表格。</sub><br/><br/>
+      <b>表格识字转 Markdown</b><br/>
+      <sub>框住表格按 <code>T</code> 离线识别，点左下角「复制表格」按原行列结构粘贴为 Markdown 或 TSV。</sub><br/><br/>
       <a href="docs/showcase/table-ocr.gif"><img src="docs/showcase/table-ocr.gif" width="100%" alt="框选快捷键表格按 T 离线识字，结果窗左下角提供一键复制 Markdown 表格按钮"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="公式识别"></a>
       <b>公式识别转 LaTeX</b><br/>
-      <sub>框选公式按 <code>⇧T</code> 识别为 LaTeX，左侧原图对照右侧 KaTeX 实时排版与源码，核对后一键复制定界符源码。</sub><br/><br/>
+      <sub>框选公式按 <code>⇧T</code>，左侧保留原图，右侧显示实时排版与 LaTeX 源码，核对后直接复制。</sub><br/><br/>
       <a href="docs/showcase/latex.gif"><img src="docs/showcase/latex.gif" width="100%" alt="框选 softmax 公式按 ⇧T，结果窗左侧是原图，右侧是公式预览和 LaTeX 源码"/></a>
     </td>
   </tr>
 </table>
 
-### 2. 离线原位翻译与多引擎划词（一个工具省掉独立翻译软件）
+### 离线翻译与多引擎对照
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a id="原位翻译"></a>
-      <b>截图原位覆盖翻译</b><br/>
-      <sub>框住外文网页按 <code>Y</code>，Apple 离线译文自动匹配原底色覆盖在原位，按住选区对比原文；按 <code>⌥Y</code> 切换<a href="docs/showcase/translate-side-by-side.gif">双栏对照</a>。</sub><br/><br/>
+      <b>截图原位翻译</b><br/>
+      <sub>框住外文网页按 <code>Y</code>，Apple 离线译文自动匹配原底色覆盖在原位，按住选区对比原文；按 <code>⌥Y</code> 切到<a href="docs/showcase/translate-side-by-side.gif">双栏对照</a>。</sub><br/><br/>
       <a href="docs/showcase/translate-in-place.gif"><img src="docs/showcase/translate-in-place.gif" width="100%" alt="框选英文官网 FAQ 按 Y，中文译文直接覆盖在原位且自动匹配底色"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="多引擎并行翻译"></a>
-      <b>多引擎并行对照 + AI 润色 / 划词即译</b><br/>
-      <sub>选中文字按 <code>⌥X</code> 或点击光标旁<a href="docs/showcase/selection-translate-browser.webp">悬浮译标</a>，Apple 离线（38ms）与 DeepSeek 等模型并行对比，支持润色、纠错、解释与 <code>⌥↩</code> 回填。<a href="#selection-button-help">没看到译标？</a></sub><br/><br/>
+      <b>划词翻译与多引擎对照</b><br/>
+      <sub>选中文字按 <code>⌥X</code> 或点光标旁的<a href="docs/showcase/selection-translate-browser.webp">悬浮译标</a>，可并排查看 Apple 离线（38 ms）与 DeepSeek 等模型的译文，也支持润色、纠错、解释和 <code>⌥↩</code> 回填。<a href="#selection-button-help">没看到译标？</a></sub><br/><br/>
       <a href="docs/showcase/stills/parallel-translate.png"><img src="docs/showcase/stills/parallel-translate.png" width="100%" alt="文本翻译小窗暗黑模式并行展示 Apple 离线翻译（38ms）与 DeepSeek（310ms），顶部提供翻译、润色、纠错、解释与回填"/></a>
     </td>
   </tr>
 </table>
 
-### 3. 桌面贴图、双向长截图、边录边画与暂存架
+### 贴图、长截图、录屏与暂存架
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <a id="桌面贴图"></a>
       <b>桌面悬浮贴图</b><br/>
-      <sub>截完按 <code>P</code> 钉在所有窗口之上，支持滚轮缩放、透明、鼠标穿透、实况文本划词与 <code>⌘+拖拽</code> 直投 PNG 文件。</sub><br/><br/>
+      <sub>截完按 <code>P</code> 钉在所有窗口之上，支持滚轮缩放、透明、鼠标穿透、实况文本划词，按住 <code>⌘</code> 拖出就是 PNG 文件。</sub><br/><br/>
       <a href="docs/showcase/pin-window.gif"><img src="docs/showcase/pin-window.gif" width="100%" alt="截取深色指标卡按 P 钉在桌面，切到浅色页面仍浮在最前并支持滚轮缩放"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="滚动长截图"></a>
       <b>双向滚动长截图</b><br/>
-      <sub>按 <code>⌥F</code> 框选滚动，支持纵/横双向拼接、自动去重固定表头与侧栏，实时预览定位框。<a href="docs/showcase/outputs/trail-log.png">查看完整长图</a></sub><br/><br/>
+      <sub>按 <code>⌥F</code> 框选滚动，支持纵横双向拼接并自动去掉固定表头与侧栏，右侧实时标出当前位置。<a href="docs/showcase/outputs/trail-log.png">查看完整长图</a></sub><br/><br/>
       <a href="docs/showcase/scrolling-capture.webp"><img src="docs/showcase/scrolling-capture.webp" width="100%" alt="北岭日志滚到第 18 站，右侧同步拼接，最后展示导出的整张长图及首尾细节"/></a>
     </td>
   </tr>
@@ -161,13 +145,13 @@
     <td width="50%" valign="top">
       <a id="边录边画"></a>
       <b>录屏实时标注（边录边画）</b><br/>
-      <sub>硬件 H.264 MP4 + LZ4 磁盘流式 GIF；录制中支持 8 种标注工具与 2.6s 激光渐隐实时合成，录完可<a href="docs/showcase/record-and-trim.webp">无损裁剪首尾</a>。<a href="docs/showcase/outputs/swatch-recording.mp4?raw=true">成片 MP4</a></sub><br/><br/>
+      <sub>MP4 走硬件 H.264，GIF 走 LZ4 磁盘暂存；录屏时可用 8 种标注工具直接画在画面上（支持常驻或 2.6 秒渐隐），录完可<a href="docs/showcase/record-and-trim.webp">裁剪首尾</a>。<a href="docs/showcase/outputs/swatch-recording.mp4?raw=true">成片 MP4</a></sub><br/><br/>
       <a href="docs/showcase/recording-ink.webp"><img src="docs/showcase/recording-ink.webp" width="100%" alt="用麦截画笔圈住靛蓝的色值，接着回放导出的视频，同一笔画保留在画面中"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="顶部暂存架"></a><a id="从菜单栏打开暂存架"></a>
-      <b>顶部暂存架与按序多图拼接</b><br/>
-      <sub>鼠标移至顶边滑出暂存架，按住 <code>⌘</code> 依次点选卡片生成 1、2、3 顺序送入拼图工作室。<a href="docs/showcase/outputs/coast-atlas.png">查看成品图册</a></sub><br/><br/>
+      <b>顶部暂存架与拼图</b><br/>
+      <sub>鼠标移到屏幕顶边呼出暂存架，按住 <code>⌘</code> 依次点选卡片排好顺序，再送进拼图窗口。<a href="docs/showcase/outputs/coast-atlas.png">查看成品图册</a></sub><br/><br/>
       <a href="docs/showcase/top-shelf.webp"><img src="docs/showcase/top-shelf.webp" width="100%" alt="鼠标碰顶呼出暂存架，依次选中三张地图，右侧出现「拼图 (3)」按钮"/></a>
     </td>
   </tr>
@@ -297,11 +281,11 @@ bash scripts/install.sh --rebuild
 
 MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%，会话结束立即释放全屏图像与临时缓存。
 
-- **终端与 AI 助手无缝粘贴**：复制截图后，在终端及 IDE 内置终端按 `⌘V` 自动粘贴临时 PNG 路径供 Claude Code、Codex 直接读图；在微信、Slack、浏览器与访达中按 `⌘V` 则分别粘贴图片或文件。
+- **终端里粘贴图片路径**：复制截图后，在终端及 IDE 内置终端按 `⌘V` 自动粘贴临时 PNG 路径供 Claude Code、Codex 直接读图；在微信、Slack、浏览器与访达中按 `⌘V` 则分别粘贴图片或文件。
 - **智能选区与多种截图**（`⌥A` 框选，单击定框、双击复制）：
   - **自动吸附**：精准识别程序坞、菜单栏、窗口、按钮控件与闭合卡片，过滤网页和 Electron 透明包装层；光标还在当前框里时不会跳到更大的外层框；滚轮或 `[` `]` 切换「控件 ↔ 区域 ↔ 窗口 ↔ 全屏」，按 `F` 对齐底层窗口；不需要时可在「设置 › 通用」关闭，或截图时按 `U` 临时关闭；
   - **单窗口 / 延时 / 全屏**：`⇧↩` 导出带原生透明阴影的独立窗口图；`⌥W`（1–60 秒倒计时圆环，点击立即截）方便截右键菜单与悬停态；`⌥S` 一键截取当前显示器（可设复制、保存或同时执行）；
-  - **美化与导出**：右侧三联紧凑胶囊调节圆角（`B`）、快捷水印（`J`，支持右下角角标 / 全图斜纹、附加日期与大小/透明度滚轮调节，默认关闭但记住文案并与拼图互通）与整窗对齐（`F`）；支持 PNG / JPG / HEIC / AVIF / BMP / TIFF、Retina 1× 保存与命名模板（如 `MSnip-{date}-{time}-{w}x{h}`），保存或录屏完成后右下角弹出可交互速览卡（可在设置中调整触发策略）。
+  - **美化与导出**：右侧三个小按钮可调节圆角（`B`）、快捷水印（`J`，支持角标 / 平铺、附加日期与滚轮调大小透明度，默认关闭但记住文案并与拼图互通）和整窗对齐（`F`）；支持 PNG / JPG / HEIC / AVIF / BMP / TIFF、Retina 1× 保存与命名模板（如 `MSnip-{date}-{time}-{w}x{h}`），保存或录屏完成后右下角弹出可交互速览卡（可在设置中调整触发策略）。
 - **12 种圈记标注与本机隐私打码**：
   - 矩形、椭圆、箭头、直线、画笔、荧光笔、自增序号 `①②③`、马赛克、高斯模糊、聚光灯、文字（含胶囊底色）、分段橡皮擦；支持控制柄二次编辑、`⌘C`/`⌘V`、`⌘D` 原地复制（序号自动递增）与 100 步撤销重做；
   - **一键隐私打码**：在本机识别选区内的 API Key / JWT、邮箱、手机号、18 位身份证号、IPv4 地址和银行卡号并自动遮盖，`⌘Z` 一步撤回。
@@ -315,7 +299,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 - **OCR、原位翻译与 LaTeX 公式**（`⌥E` / `⌥D`）：
   - **划词与文本翻译**（默认 `⌥X`）：在支持的网页或应用里拖选文字或双击选词，点悬浮译标即可翻译（右键可关闭译标）；也可以选中文字后按 `⌥X`，没有选区时在小窗里输入；小窗支持指定或互换语种、多引擎对照、系统词典与朗读，也可用大模型润色、纠错或解释，`⌥↩` 将已完成的译文贴回原处；
   - **翻译**：段落级原位翻译（按住鼠标对照原文，`⇧↩` 复制译文文字）与双栏流式翻译；结果窗口点复制或按 `⌘↩` 后自动关闭（识字 / 翻译双栏固定时保留）；内置 Apple 离线翻译（macOS 15+），支持 OpenAI Chat / Responses、Anthropic Messages、Gemini 协议及 DeepSeek、智谱、通义、豆包、Kimi、Ollama 与自定义中转（支持主备故障切换），以及腾讯、百度、有道、DeepL；API Key 可存入系统钥匙串；拉取到的模型列表会保存，之后直接下拉选择；
-  - **OCR 与扫码**：自动（默认：小块区域静默复制；大区域、长截图或识别出大量文字时打开双栏对照）、静默复制、双栏对照三种方式，截图、长截图、贴图、速览卡与暂存架的识字都按同一设置执行，按住 `⌥` 换成另一种；超长截图自动分段识别；支持 Apple 离线识别、视觉大模型、百度、腾讯、有道及自定义 HTTP 接口（兼容 Umi-OCR / PaddleOCR / RapidOCR），支持表格转 Markdown / TSV；框选命中二维码/条码时在每张码正上方各自浮出极简微气泡（直达打开链接、一键复制、Wi-Fi 密码提取，同屏支持多张二维码同时识别），贴图右键亦可扫码；
+  - **OCR 与扫码**：自动（默认：小块区域静默复制；大区域、长截图或识别出大量文字时打开双栏对照）、静默复制、双栏对照三种方式，截图、长截图、贴图、速览卡与暂存架的识字都按同一设置执行，按住 `⌥` 换成另一种；超长截图自动分段识别；支持 Apple 离线识别、视觉大模型、百度、腾讯、有道及自定义 HTTP 接口（兼容 Umi-OCR / PaddleOCR / RapidOCR），支持表格转 Markdown / TSV；框选命中二维码或条码时在每张码上方各自弹出小气泡（打开链接、一键复制、Wi-Fi 密码提取，支持同屏多码），贴图右键也能扫码；
   - **公式**：支持视觉大模型、SimpleTex、Mathpix 与离线基础识别（分式、上下标与希腊字母建议用前三种），离线 MathML 即时预览、联网 KaTeX 精排。
 
 ## 快捷键
@@ -418,7 +402,7 @@ MSnip 常驻菜单栏、不占程序坞，零第三方依赖，待机 CPU 为 0%
 <details>
 <summary><strong>为什么只有 3.4 MB？</strong></summary>
 
-很多截图工具会自带 Electron / Qt 运行时、浏览器内核、ONNX 或 `ffmpeg`。MSnip 只用 macOS 自带的框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），编译时开启 `-Osize`、LLVM Outliner 并裁掉无用符号，应用图标是程序生成的 38 KB 调色板矢量图，英文译文表以 LZMA 压成 36 KB。打包脚本与 CI 强制检查体积，超过上限就不允许出包（详见上方「[对比、性能与占比优化](#和常见截图工具比较)」）。
+很多截图工具会自带 Electron / Qt 运行时、浏览器内核、ONNX 或 `ffmpeg`。MSnip 只用 macOS 自带的框架（AppKit、ScreenCaptureKit、Vision、VideoToolbox、Accelerate、Translation），编译时开启 `-Osize`、LLVM Outliner 并裁掉无用符号，应用图标是程序生成的 38 KB 调色板矢量图，英文译文表以 LZMA 压成 36 KB。打包脚本与 CI 都会校验体积上限，超标就不允许出包（详见上方「[功能与性能对比](#和常见截图工具比较)」）。
 
 </details>
 

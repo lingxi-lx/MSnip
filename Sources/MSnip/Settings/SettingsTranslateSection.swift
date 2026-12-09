@@ -33,7 +33,12 @@ extension TranslationSettingsWindow {
             let pickedID = self.ocrLatex.translationProfiles[idx].id
             self.draft.activeProfileID = pickedID
             if let row = self.draft.profiles.firstIndex(where: { $0.id == pickedID }) {
-                self.tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                // 「模型与服务」页按需构建，没打开过时服务列表还不存在：只记下选中行，打开该页时按它显示
+                if let table = self.tableView {
+                    table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+                } else {
+                    self.selectedIndex = row
+                }
             }
             self.persistDraft(); self.refreshTranslationEnginePill()
         }

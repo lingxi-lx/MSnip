@@ -173,6 +173,27 @@ enum DebugSettingsPersistenceAudit {
             default: expectEvents([], 0, "Closing an unedited tab must not write settings")
             }
         }
+
+        // 没打开过「模型与服务」页就在「识字与翻译」页换默认翻译引擎：服务列表还没建，不能崩溃，也不能顺带建页
+        var engines = [TranslationProviderProfile.makePreset(.openAICompatible), TranslationProviderProfile.makePreset(.openAICompatible)]
+        for i in engines.indices { engines[i].isEnabled = true }
+        var pickConfig = TranslationSettingsConfig(profiles: engines)
+        let picker = TranslationSettingsWindow()
+        picker.persistence = SettingsPersistence(
+            loadTranslation: { pickConfig }, loadOCR: { ocr }, loadLatex: { latex },
+            saveTranslation: { pickConfig = $0; return true },
+            saveOCR: { _, _ in true }, saveLatex: { _, _ in true },
+            notify: {}, saveWindowSize: { _ in })
+        picker.appConfigProvider = { appConfig }
+        picker.prepareToShow(tab: .ocrAndLatex)
+        if let onSelect = picker.ocrLatex.transEnginePill?.onSelect {
+            onSelect(1)
+            expect(pickConfig.activeProfileID == engines[1].id && picker.loadedPages[.translation] == nil,
+                   "Picking the default engine before opening Models must save it without building that tab")
+            picker.switchTab(.translation)
+            expect(picker.tableView?.selectedRow == 1, "Models must show the engine picked on the OCR tab")
+        } else { failures.append("Missing default translation engine picker") }
+        picker.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: picker.window))
         return failures
     }
 }

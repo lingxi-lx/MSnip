@@ -24,7 +24,7 @@ All in one menu bar app with zero third-party dependencies. Captures stay on you
   <a href="https://linux.do/"><img alt="LINUX DO" src="https://img.shields.io/badge/LINUX_DO-Community-1677FF?style=flat-square"></a>
 </p>
 
-[**🌐 Website**](https://msnip.online/?lang=en) · [**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [How it compares](#how-it-compares) · [In action](#see-it-in-action) · [Install](#install) · [Features](#features) · [Shortcuts](#keyboard-shortcuts) · [FAQ](#faq) · [简体中文](README_ZH.md)
+[**🌐 Website**](https://msnip.online/?lang=en) · [**⬇️ Download**](https://github.com/xy-tuoren/MSnip/releases/latest) · [How it compares](#how-it-compares) · [In action](#see-it-in-action) · [Install](#install) · [Features](#features) · [FAQ](#faq) · [简体中文](README_ZH.md)
 
 </div>
 
@@ -313,24 +313,7 @@ MSnip lives in the menu bar and stays out of the Dock, with zero third-party dep
   - **Translation**: paragraph-level in-place translation (hold mouse to view original, `⇧↩` copies the translated text) and streaming side-by-side view; result windows close after you copy with a button or `⌘↩` (OCR / translation windows stay open when pinned); Apple offline translation on macOS 15+, LLMs over OpenAI Chat / Responses, Anthropic Messages and Gemini protocols (DeepSeek, Zhipu, Qwen, Doubao, Kimi, Ollama and custom relays with primary / fallback failover), plus Tencent, Baidu, Youdao and DeepL; API keys can be stored in the macOS Keychain, and fetched model lists are saved so you can pick a model from a dropdown later;
   - **OCR & QR scanning**: auto (default: small areas are copied silently; large areas, scrolling captures and long results open side by side), silent copy, or side-by-side view. Captures, scrolling captures, pins, Quick Access and the Shelf all follow this setting, and `⌥` switches to the other mode. Very long scrolling captures are recognized in overlapping strips. Engines: Apple offline OCR, vision LLMs, Baidu, Tencent, Youdao or custom HTTP endpoints (Umi-OCR / PaddleOCR / RapidOCR), including table-to-Markdown / TSV. Selections containing QR codes or barcodes highlight each code in place with its own compact pill centered directly above it (direct link open, one-click copy, Wi-Fi password extraction, and simultaneous multi-QR support); pinned images also support right-click QR scanning;
   - **Math**: vision LLMs, SimpleTex, Mathpix or basic offline symbol recognition, previewed instantly with offline MathML and typeset with KaTeX when online.
-
-## Keyboard shortcuts
-
-Four built-in global presets or custom bindings; Settings › Shortcuts can scan for conflicts with other apps and take priority.
-
-| Action | Left-hand (default) | Number keys | F-keys | Classic |
-| :--- | :---: | :---: | :---: | :---: |
-| **Capture area** | `⌥A` | `⌃1` | `F1` | `⌃⌘A` |
-| **Pin to desktop** | `⌥T` | `⌃2` | `F2` | `⌃⌘T` |
-| **Capture current screen** | `⌥S` | `⌃3` | `F3` | `⌃⌘S` |
-| **Text translation** | `⌥X` | `⌃4` | `F4` | `⌃⌘X` |
-| **Translate screenshot** | `⌥D` | `⌃5` | `F5` | `⌃⌘D` |
-| **Extract text (OCR)** | `⌥E` | `⌃6` | `F6` | `⌃⌘E` |
-| **Record area (GIF / MP4)** | `⌥R` | `⌃7` | `F7` | `⌃⌘R` |
-| **Delayed capture** | `⌥W` | `⌃8` | `F8` | `⌃⌘W` |
-| **Scrolling capture** | `⌥F` | `⌃9` | `F9` | `⌃⌘G` |
-| **Top Shelf** | `⌥Q` | `⌃0` | `F10` | `⌃⌘K` |
-| Math recognition / show-hide pins / recapture last region | Assignable | Assignable | Assignable | Assignable |
+- **Shortcuts & conflict takeover**: 4 built-in global presets (Left-hand `⌥A` / `⌥S` by default, plus Number keys, F-keys and Classic), with custom recording, conflict scanning and priority takeover in Settings › Shortcuts.
 
 <details>
 <summary><b>Shortcuts inside the capture overlay and pins</b></summary>

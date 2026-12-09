@@ -293,6 +293,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if !wm.text.isEmpty { self.config.collageOptions.watermarkText = wm.text }
                 self.config.scheduleSave()
             }
+            session.onCornerRadiusUpdated = { [weak self] ratio in
+                guard let self else { return }
+                self.config.captureCornerRadiusRatio = ratio
+                self.config.scheduleSave()
+            }
             session.onQuickSaveInPlace = { [weak self] img, scale in
                 guard let self else { return }
                 let entry = self.recordHistoryAndRefresh(img: img, scale: scale)
@@ -327,7 +332,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 translateAutoOpenDualPane: self.config.translateAutoOpenDualPane,
                 backdropAspectRatio: self.config.backdropAspectRatio,
                 backdropWatermark: self.config.backdropWatermark,
-                captureWatermark: self.config.captureWatermark
+                captureWatermark: self.config.captureWatermark,
+                captureCornerRadiusRatio: self.config.captureCornerRadiusRatio
             )
         }
     }

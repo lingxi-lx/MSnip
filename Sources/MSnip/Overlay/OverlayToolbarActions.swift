@@ -175,6 +175,8 @@ extension OverlayView {
             isSaveMenuVisible = false
             cornerRadiusRatio = 0
             backdropStyle = .none
+        } else {
+            cornerRadiusRatio = rememberedCornerRadiusRatio
         }
         toolbar.isRecordingMode = enabled
         updateToolbarLayout()
@@ -272,200 +274,6 @@ enum OverlaySideSliderMode: Equatable {
     case watermark
 }
 
-/// 选区右侧圆角比例悬浮胶囊（支持点击跳转、丝滑拖拽 0%~100%、滚轮微调与一键归零）
-final class OverlayCornerSliderView: NSView {
-    var ratio: CGFloat = 0 {
-        didSet {
-            let clamped = min(1.0, max(0.0, ratio))
-            if abs(ratio - clamped) > 0.0001 {
-                ratio = clamped
-            }
-            needsDisplay = true
-        }
-    }
-
-    var onRatioChanged: ((CGFloat) -> Void)?
-    private var isDraggingThumb = false { didSet { needsDisplay = true } }
-    private var hoveredReset = false { didSet { needsDisplay = true } }
-    private var hoveredTrack = false { didSet { needsDisplay = true } }
-
-    override var isFlipped: Bool { true }
-    static let barSize = NSSize(width: 188, height: 32)
-    private let trackMinX: CGFloat = 14
-    private let trackMaxX: CGFloat = 108
-
-    init() {
-        super.init(frame: NSRect(origin: .zero, size: Self.barSize))
-        wantsLayer = true
-        layer?.masksToBounds = false
-        layer?.shadowColor = NSColor(srgbRed: 0.04, green: 0.08, blue: 0.16, alpha: 1.0).cgColor
-        layer?.shadowOpacity = 0.16
-        layer?.shadowRadius = 8
-        layer?.shadowOffset = CGSize(width: 0, height: 3)
-    }
-
-    @available(*, unavailable)
-    required convenience init?(coder: NSCoder) { fatalError() }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach { removeTrackingArea($0) }
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        ))
-    }
-
-    private var resetRect: CGRect {
-        CGRect(x: bounds.width - 25, y: 5, width: 21, height: 22)
-    }
-
-    override var isHidden: Bool {
-        didSet { if isHidden { clearHover() } }
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        updateHover(atLocalPoint: convert(event.locationInWindow, from: nil))
-    }
-
-    func updateHover(atLocalPoint p: CGPoint) {
-        guard !isDraggingThumb else { return }
-        NSCursor.pointingHand.set()
-        let onReset = resetRect.contains(p)
-        let onTrack = !onReset && bounds.contains(p)
-        if hoveredReset != onReset { hoveredReset = onReset }
-        if hoveredTrack != onTrack { hoveredTrack = onTrack }
-        let tip: String = onReset ? L("归零圆角 (0%)") : L("左右拖拽或滚轮调节圆角比例（100% 为胶囊/正圆）")
-        FloatingTooltipHUD.show(tip, anchorRectInView: onReset ? resetRect : bounds, of: self)
-    }
-
-    func clearHover() {
-        FloatingTooltipHUD.hide(for: self)
-        if hoveredReset { hoveredReset = false }
-        if hoveredTrack { hoveredTrack = false }
-    }
-
-    override func mouseExited(with event: NSEvent) { clearHover() }
-
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { clearHover() }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        FloatingTooltipHUD.hide(for: self)
-        let p = convert(event.locationInWindow, from: nil)
-        if resetRect.contains(p) {
-            applyNewRatio(0)
-            return
-        }
-        isDraggingThumb = true
-        updateRatio(atX: p.x)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isDraggingThumb else { return }
-        let p = convert(event.locationInWindow, from: nil)
-        updateRatio(atX: p.x)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        isDraggingThumb = false
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        let delta = event.hasPreciseScrollingDeltas ? (-event.scrollingDeltaY * 0.004) : (event.scrollingDeltaY > 0 ? 0.02 : -0.02)
-        guard abs(delta) > 0.0005 else { return }
-        applyNewRatio(min(1.0, max(0.0, ratio + delta)))
-    }
-
-    private func updateRatio(atX x: CGFloat) {
-        let span = max(1, trackMaxX - trackMinX)
-        var raw = (x - trackMinX) / span
-        if raw < 0.02 { raw = 0.0 }
-        else if raw > 0.98 { raw = 1.0 }
-        applyNewRatio(min(1.0, max(0.0, raw)))
-    }
-
-    private func applyNewRatio(_ next: CGFloat) {
-        ratio = next
-        onRatioChanged?(next)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 9.0)
-
-        let cy = bounds.height * 0.5
-        let trackH: CGFloat = 5.0
-        let trackW = trackMaxX - trackMinX
-        let trackRect = CGRect(x: trackMinX, y: round(cy - trackH * 0.5), width: trackW, height: trackH)
-
-        // 1) 进度槽底轨
-        ctx.saveGState()
-        let bgTrack = CGPath(roundedRect: trackRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
-        ctx.setFillColor(MSnipUITheme.sidebarBg.cgColor)
-        ctx.addPath(bgTrack)
-        ctx.fillPath()
-        ctx.setStrokeColor(MSnipUITheme.borderHairline.cgColor)
-        ctx.setLineWidth(1.0)
-        ctx.addPath(bgTrack)
-        ctx.strokePath()
-
-        // 2) 已填充蓝色圆角比例进度条
-        let fillW = max(0, min(trackW, trackW * ratio))
-        if fillW > 1.0 {
-            let fillRect = CGRect(x: trackMinX, y: trackRect.minY, width: fillW, height: trackH)
-            ctx.setFillColor(MSnipUITheme.accent.cgColor)
-            ctx.addPath(CGPath(roundedRect: fillRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
-            ctx.fillPath()
-        }
-
-        // 3) 白色立体圆形滑块手柄
-        let thumbR: CGFloat = (isDraggingThumb || hoveredTrack) ? 6.8 : 5.8
-        let thumbX = trackMinX + fillW
-        let thumbRect = CGRect(x: thumbX - thumbR, y: cy - thumbR, width: thumbR * 2, height: thumbR * 2)
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 3.0, color: NSColor.black.withAlphaComponent(0.20).cgColor)
-        ctx.setFillColor(NSColor.white.cgColor)
-        ctx.fillEllipse(in: thumbRect)
-        ctx.restoreGState()
-
-        ctx.setStrokeColor(MSnipUITheme.accent.cgColor)
-        ctx.setLineWidth(1.8)
-        ctx.strokeEllipse(in: thumbRect.insetBy(dx: 0.5, dy: 0.5))
-
-        // 4) 百分比数字读数（右对齐并与 100% 滑块最右端保持充裕净空，绝不遮挡数字）
-        let pct = Int((ratio * 100).rounded())
-        let pctFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .semibold)
-        let labelX = round(trackMaxX + 14)
-        GeekTheme.drawText(
-            "\(pct)%",
-            in: CGRect(x: labelX, y: 0, width: max(32, resetRect.minX - labelX - 4), height: bounds.height),
-            font: pctFont,
-            color: pct > 0 ? MSnipUITheme.accent : MSnipUITheme.inkSecondary,
-            align: .right
-        )
-
-        // 5) 右端一键归零微按钮
-        if hoveredReset {
-            ToolbarView.drawButtonBg(ctx: ctx, rect: resetRect, active: false, hovered: true)
-        }
-        ToolbarView.drawSymbol(
-            "arrow.counterclockwise",
-            in: resetRect,
-            alpha: ratio > 0.005 ? 0.90 : 0.35,
-            tint: MSnipUITheme.inkSecondary
-        )
-        ctx.restoreGState()
-    }
-}
-
 extension OverlayView {
     func setupFloatingControls(initialColorIndex: Int, initialLineWidth: CGFloat, pinHint: String) {
         toolbar.colorIndex = initialColorIndex
@@ -499,7 +307,7 @@ extension OverlayView {
             if slotIdx == 0 {
                 if self.selection == nil, let snap = self.hoveredAutoRect { self.selection = snap }
                 self.activeSideSlider = .corner
-                self.cornerRadiusRatio = min(1.0, max(0.0, self.cornerRadiusRatio + delta))
+                self.setUserCornerRadius(self.cornerRadiusRatio + delta)
                 self.updateToolbarLayout()
             } else if slotIdx == 1 {
                 if self.selection == nil, let snap = self.hoveredAutoRect { self.selection = snap }
@@ -519,7 +327,11 @@ extension OverlayView {
 
         cornerSlider.isHidden = true
         cornerSlider.onRatioChanged = { [weak self] r in
-            self?.cornerRadiusRatio = r
+            self?.setUserCornerRadius(r)
+        }
+        cornerSlider.onRequestClose = { [weak self] in
+            self?.activeSideSlider = nil
+            self?.updateToolbarLayout()
         }
 
         watermarkPanel.isHidden = true
@@ -541,7 +353,6 @@ extension OverlayView {
                 self.watermarkPanel.activeStyle = self.activeWatermarkStyle
             }
             self.onWatermarkConfigChanged?(self.watermarkConfig)
-            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
             self.needsDisplay = true
         }
         watermarkPanel.onSizeScaleChanged = { [weak self] sz in
@@ -552,7 +363,6 @@ extension OverlayView {
                 self.watermarkPanel.activeStyle = self.activeWatermarkStyle
             }
             self.onWatermarkConfigChanged?(self.watermarkConfig)
-            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
             self.needsDisplay = true
         }
         watermarkPanel.onOpacityChanged = { [weak self] op in
@@ -563,7 +373,6 @@ extension OverlayView {
                 self.watermarkPanel.activeStyle = self.activeWatermarkStyle
             }
             self.onWatermarkConfigChanged?(self.watermarkConfig)
-            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
             self.needsDisplay = true
         }
         watermarkPanel.onIncludeDateChanged = { [weak self] on in
@@ -574,7 +383,6 @@ extension OverlayView {
                 self.watermarkPanel.activeStyle = self.activeWatermarkStyle
             }
             self.onWatermarkConfigChanged?(self.watermarkConfig)
-            self.sidePills.hasWatermark = (self.activeWatermarkStyle != .none || self.activeSideSlider == .watermark)
             self.needsDisplay = true
         }
         watermarkPanel.onRequestClose = { [weak self] in
@@ -656,11 +464,11 @@ extension OverlayView {
             needsDisplay = true
             return
         }
-        if activeWatermarkStyle == .none {
-            activeWatermarkStyle = watermarkConfig.preferredStyle
+        if activeSideSlider != .watermark {
             activeSideSlider = .watermark
-        } else if activeSideSlider != .watermark {
-            activeSideSlider = .watermark
+            if activeWatermarkStyle == .none {
+                activeWatermarkStyle = watermarkConfig.preferredStyle
+            }
         } else {
             activeSideSlider = nil
         }
@@ -670,9 +478,8 @@ extension OverlayView {
 
     func toggleCornerRadiusSlider(resetOnly: Bool = false) {
         if selection == nil, let snap = hoveredAutoRect { selection = snap }
-        if resetOnly { cornerRadiusRatio = 0; if activeSideSlider == .corner { activeSideSlider = nil }; updateToolbarLayout(); return }
-        if activeSideSlider != .corner { activeSideSlider = .corner; if cornerRadiusRatio < 0.01 { cornerRadiusRatio = 0.16 } }
-        else { activeSideSlider = nil }
+        if resetOnly { setUserCornerRadius(0); if activeSideSlider == .corner { activeSideSlider = nil }; updateToolbarLayout(); return }
+        activeSideSlider = (activeSideSlider == .corner) ? nil : .corner
         updateToolbarLayout()
     }
 }

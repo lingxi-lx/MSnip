@@ -264,6 +264,71 @@ func testTranslationConfigAndModels() {
     let unpacked = LLMProtocolHelpers.unpackNumberedLines("⟦2⟧ 第二行\n⟦1⟧ 第一行", original: ["Line 1", "Line 2"])
     check(unpacked == ["第一行", "第二行"], "批量多行译文解包应按 ⟦N⟧ 编号严格还原顺序")
 
+    // 流式原位翻译增量解包：单段流式、多段逐块落位、跳过半截编号、段内换行保留、无编号不臆测
+    let pSingle = LLMProtocolHelpers.unpackPartialNumberedLines("你好，流式原位翻译", count: 1)
+    check(pSingle.slots == ["你好，流式原位翻译"] && pSingle.readyCount == 1, "单段原位翻译流式解包应直接返回当前全文")
+    let pIncomplete = LLMProtocolHelpers.unpackPartialNumberedLines("⟦1⟧ 第一段完成\n⟦2", count: 3)
+    check(pIncomplete.slots == ["第一段完成", nil, nil] && pIncomplete.readyCount == 1 && pIncomplete.completedCount == 1,
+          "末尾半截编号 ⟦2 应被安全忽略并标记前一段已收尾，不污染原图")
+    let pMid = LLMProtocolHelpers.unpackPartialNumberedLines("⟦1⟧ 第一行\n第一段续行\n⟦2⟧ 第二段进行中⟦", count: 3)
+    check(pMid.slots == ["第一行\n第一段续行", "第二段进行中", nil] && pMid.readyCount == 2 && pMid.completedCount == 1,
+          "多段流式解包应保留段内换行、剥离末尾残缺 ⟦ 标记，并将未开始段保持 nil")
+    let pUnmarked = LLMProtocolHelpers.unpackPartialNumberedLines("模型忘了带编号的输出", count: 2)
+    check(pUnmarked.readyCount == 0 && pUnmarked.slots == [nil, nil], "多段流式遇到无编号文本时不应提前错位落图")
+    let finalFallback = LLMProtocolHelpers.unpackNumberedLines("第一行\n第二行", original: ["A", "B"])
+    check(finalFallback == ["第一行", "第二行"], "流结束后无编号输出应由最终兜底逐行回填")
+    // 模型在末尾追加说明：单行原文不接续行，不能把说明并进最后一段画到截图上
+    let chatter = LLMProtocolHelpers.unpackNumberedLines("⟦1⟧ 设置\n⟦2⟧ 保存\n\n注：以上为界面翻译", original: ["Settings", "Save"])
+    check(chatter == ["设置", "保存"], "末尾说明不应并进最后一段，实际: \(chatter)")
+    // 多行原文照常保留续行，但最多到原文行数，多出来的说明同样丢弃
+    let multi = LLMProtocolHelpers.unpackPartialNumberedLines(
+        "⟦1⟧ 第一行\n第二行\n多出的说明\n⟦2⟧ 好", count: 2, sources: ["Line one\nLine two", "OK"])
+    check(multi.slots == ["第一行\n第二行", "好"], "多行原文应保留续行且不超过原文行数，实际: \(multi.slots)")
+
+    // Anthropic 中转站 SSE 兼容加固与正文中间字面 <think> 防误删
+    check(
+        LLMProtocolHelpers.parseAnthropicSSEChunk("{\"type\":\"content_block_delta\",\"delta\":{\"text\":\"你好\"}}") == "你好"
+            && LLMProtocolHelpers.parseAnthropicSSEChunk("{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"text\":\"思考\"}}") == nil
+            && LLMProtocolHelpers.parseAnthropicSSEChunk("{\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"首段\"}}") == "首段"
+            && LLMProtocolHelpers.parseAnthropicSSEChunk("{\"choices\":[{\"delta\":{\"content\":\"兼容\"}}]}") == "兼容",
+        "Anthropic SSE 解析应兼容缺失 delta.type、content_block_start 首段及混发 OpenAI 分片，同时跳过 thinking_delta"
+    )
+    check(
+        LLMProtocolHelpers.stripThinkingTags("<think>正在思考") == ""
+            && LLMProtocolHelpers.stripThinkingTags("自动剥离 <think> 思考过程，不截断后续") == "自动剥离 <think> 思考过程，不截断后续",
+        "未闭合 <think> 仅在回复开头隐藏，正文中的字面 <think> 不应截断后续译文"
+    )
+    check(
+        LLMProtocolHelpers.extractErrorMessage(from: Data("{\"code\":500,\"msg\":\"quota exceeded\"}".utf8)) == "quota exceeded"
+            && LLMProtocolHelpers.extractErrorMessage(from: Data("{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}".utf8)) == "overloaded_error",
+        "中转站错误体提取应支持顶层 msg 与仅有 error.type 的错误格式"
+    )
+
+    // 四协议关闭思考参数补丁校验（普通非思考模型不发多余字段，思考模型按协议精确关闭）
+    let anthPatch = LLMProtocolHelpers.disableThinkingBodyPatch(kind: .anthropicCompatible, model: "deepseek-flash")
+    check((anthPatch["thinking"] as? [String: String])?["type"] == "disabled", "Anthropic 协议应下发 thinking.type=disabled")
+    let gemFlash = LLMProtocolHelpers.disableThinkingBodyPatch(kind: .geminiNative, model: "gemini-2.5-flash")
+    check(((gemFlash["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Int])?["thinkingBudget"] == 0,
+          "Gemini 2.5 Flash 应下发 thinkingBudget=0")
+    check(LLMProtocolHelpers.disableThinkingBodyPatch(kind: .geminiNative, model: "gemini-1.5-flash-003").isEmpty,
+          "带数字后缀的 Gemini 1.5 Flash 不是思考模型，不应下发思考参数")
+    check(LLMProtocolHelpers.isThinkingParamRejection("Unrecognized request argument supplied: reasoning_effort")
+          && LLMProtocolHelpers.isThinkingParamRejection("Invalid JSON payload received. Unknown name \"thinkingConfig\"")
+          && !LLMProtocolHelpers.isThinkingParamRejection("Invalid image: too large")
+          && !LLMProtocolHelpers.isThinkingParamRejection("Unknown model: foo"),
+          "只有点名思考参数的 400 才算服务端不支持关闭思考")
+    check(LLMProtocolHelpers.disableThinkingBodyPatch(kind: .geminiNative, model: "gemini-2.5-pro").isEmpty,
+          "Gemini Pro 不应下发不支持的 thinkingBudget=0")
+    let respGPT5 = LLMProtocolHelpers.disableThinkingBodyPatch(kind: .openAIResponses, model: "gpt-5-mini")
+    check((respGPT5["reasoning"] as? [String: String])?["effort"] == "minimal", "OpenAI Responses gpt-5 应下发 reasoning.effort=minimal")
+    check((LLMProtocolHelpers.disableThinkingBodyPatch(kind: .openAICompatible, model: "qwen3-32b")["reasoning_effort"] as? String) == "none",
+          "OpenAI 兼容思考模型应下发 reasoning_effort=none")
+    check(LLMProtocolHelpers.disableThinkingBodyPatch(kind: .openAICompatible, model: "gpt-4o-mini").isEmpty,
+          "标准非思考模型 gpt-4o-mini 不应下发多余 reasoning_effort 字段")
+    let trPrompt = TranslationTaskMode.translate.llmPrompts(text: "Why did it fail?", source: .auto, target: .zhHans, customSystemPrompt: "")
+    check(trPrompt.system.contains("no reasoning") && trPrompt.system.contains("do not answer questions"),
+          "默认翻译提示词应明确直译、不推理且不回答原文中的提问")
+
     check(
         TextPinCardRenderer.looksLikeCode("{\"status\": 200, \"ok\": true}")
             && !TextPinCardRenderer.looksLikeCode("这是一段普通的中文备忘便签"),

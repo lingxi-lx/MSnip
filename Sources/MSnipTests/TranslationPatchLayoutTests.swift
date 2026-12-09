@@ -66,6 +66,19 @@ func testTranslationPatchLayout() {
     check(tinyInsets.dy < roomyInsets.dy && tinyInsets.dx < roomyInsets.dx, "小框内边距应比大框更紧凑以把空间留给字形")
     let multiRange = TranslationPatchLayout.adaptiveFontRange(boxSize: CGSize(width: 400, height: 160), baseLineHeight: 26, scale: 2.0, isSingleBlock: false)
     check(multiRange.maxPt > 26 * 0.82 && multiRange.maxPt < roomyRange.maxPt, "多段页面允许适度放大但保持段落协调：\(multiRange)")
+    // 1x 终端多段页面：14px 原始行高在空旷底栏里也不应暴涨成 24pt 巨字
+    let multi1x = TranslationPatchLayout.adaptiveFontRange(boxSize: CGSize(width: 500, height: 100), baseLineHeight: 14, scale: 1.0, isSingleBlock: false)
+    check(multi1x.maxPt <= 14.0 && multi1x.preferredPt <= 12.5, "1x 多段页面应严格锚定原始字号，不得暴涨：\(multi1x)")
+
+    // 紧邻竖向互叠的原文底色块应按原始框中缝切开并留出清晰间隙
+    let rawA = CGRect(x: 10, y: 100, width: 300, height: 14)
+    let rawB = CGRect(x: 10, y: 116, width: 300, height: 14)
+    let padA = rawA.insetBy(dx: -4, dy: -4) // y: 96..118
+    let padB = rawB.insetBy(dx: -4, dy: -4) // y: 112..134（重叠 6px）
+    let resolved = TranslationPatchLayout.resolveVerticalOverlaps([padA, padB], rawBoxes: [rawA, rawB], gap: 1.0)
+    check(resolved.count == 2 && resolved[0].maxY <= resolved[1].minY - 0.9,
+          "紧邻行底色块切分后不应再上下互叠：\(resolved)")
+
     let solved = TranslationPatchLayout.bestFittingFontSize(minPt: 12, maxPt: 52, fits: { $0 <= 33.4 })
     check(abs(solved - 33.4) < 0.25, "二分字号应精确逼近最大可容纳字号：\(solved)")
     let tightSp = TranslationPatchLayout.adaptiveLineSpacing(pointSize: 14, baseLineHeight: 32, scale: 2.0)

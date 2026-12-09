@@ -343,8 +343,11 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
     private var draggingSlider: SliderKind?
     private var sizeScrollRemainder: CGFloat = 0
 
-    var isEditingInput: Bool {
-        guard !isHidden, let win = window, let fr = win.firstResponder as? NSView else { return false }
+    var isEditingInput: Bool { !isHidden && fieldHasFocus }
+
+    /// 输入框（含编辑中的字段编辑器）是否持有焦点，不管面板是否隐藏：隐藏时要靠它交还焦点
+    private var fieldHasFocus: Bool {
+        guard let fr = window?.firstResponder as? NSView else { return false }
         return fr === textField || fr.isDescendant(of: textField)
     }
 
@@ -414,7 +417,7 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
     }
 
     func endTextEditingIfNeeded() {
-        if isEditingInput, let parent = superview {
+        if fieldHasFocus, let parent = superview {
             window?.makeFirstResponder(parent)
             needsDisplay = true
         }
@@ -599,13 +602,14 @@ final class OverlayWatermarkPanelView: NSView, NSTextFieldDelegate {
         MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 9.0)
 
         let segFont = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-        // 1) 模式三段胶囊（关 / 角标 / 平铺）
+        // 1) 模式三段胶囊（关 / 角标 / 平铺；「关」选中时用中性深灰而非高亮蓝，与开启态一目了然区分）
+        let offSelectedFill = NSColor(srgbRed: 0.36, green: 0.41, blue: 0.49, alpha: 1.0)
         for (style, rect, label) in modeRects {
             let active = (activeStyle == style)
             let hov = (hoveredMode == style)
             ctx.saveGState()
             let fill: NSColor = active
-                ? MSnipUITheme.accent
+                ? (style == .none ? offSelectedFill : MSnipUITheme.accent)
                 : (hov ? MSnipUITheme.subtleFill : MSnipUITheme.sidebarBg)
             ctx.setFillColor(fill.cgColor)
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 5.5, cornerHeight: 5.5, transform: nil))

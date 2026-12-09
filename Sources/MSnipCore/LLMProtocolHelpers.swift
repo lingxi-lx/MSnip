@@ -102,6 +102,49 @@ public enum LLMProtocolHelpers {
         return leaf.hasPrefix("o1-mini") || leaf.hasPrefix("o1-preview") || leaf.hasPrefix("qwen-mt")
     }
 
+    /// 按协议族与模型名生成「关闭/最小化思考模式」的请求体补丁字段（供翻译与视觉 OCR 降低首字延迟）；
+    /// 标准非思考模型（如 `gpt-4o`）返回空字典，避免无谓触发 400。
+    public static func disableThinkingBodyPatch(kind: TranslationProviderKind, model: String) -> [String: Any] {
+        let leaf = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(separator: "/").last.map(String.init) ?? ""
+        switch kind {
+        case .anthropicCompatible:
+            return ["thinking": ["type": "disabled"]]
+        case .geminiNative:
+            // 按版本号整段匹配：`gemini-1.5-flash-003` 这类带数字后缀的非思考模型不能因为含「3」就被下发思考参数
+            guard leaf.contains("flash") && (leaf.contains("gemini-2.5") || leaf.contains("gemini-3")) else { return [:] }
+            return ["generationConfig": ["thinkingConfig": ["thinkingBudget": 0]]]
+        case .openAIResponses:
+            if leaf == "gpt-5" || leaf.hasPrefix("gpt-5-") || leaf.hasPrefix("gpt-5.") {
+                return ["reasoning": ["effort": "minimal"]]
+            }
+            if leaf == "o1" || leaf.hasPrefix("o1-") || leaf == "o3" || leaf.hasPrefix("o3-") || leaf == "o4" || leaf.hasPrefix("o4-") {
+                return ["reasoning": ["effort": "low"]]
+            }
+            return [:]
+        case .openAICompatible:
+            let mayThink = leaf.contains("deepseek") || leaf.hasPrefix("qwen3") || leaf.hasPrefix("qwen-plus")
+                || leaf.hasPrefix("qwen-turbo") || leaf.hasPrefix("qwen-max") || leaf.hasPrefix("qwq")
+                || leaf == "gpt-5" || leaf.hasPrefix("gpt-5-") || leaf.hasPrefix("gpt-5.")
+                || leaf.contains("gemini-2.5") || leaf.contains("gemini-3")
+                || leaf.contains("doubao-seed") || leaf.hasPrefix("glm-4.5") || leaf.hasPrefix("glm-4.6") || leaf.hasPrefix("glm-z1")
+                || leaf.hasPrefix("kimi-k2") || leaf.contains("claude-3-7") || leaf.contains("claude-3.7")
+                || leaf.contains("claude-sonnet-4") || leaf.contains("claude-opus-4") || leaf.contains("claude-haiku-4")
+                || leaf.hasPrefix("claude-4") || leaf.hasPrefix("claude-5")
+            guard mayThink else { return [:] }
+            return ["reasoning_effort": "none"]
+        default:
+            return [:]
+        }
+    }
+
+    /// 判定 400 错误文案是否由服务端不识别关闭思考参数所致（用于自动去参重试并记忆）。
+    /// 必须点名思考参数（thinking / thinkingConfig / reasoning / reasoning_effort）：只凭 invalid、unknown 这类泛词判断，
+    /// 图片过大等无关错误也会触发一次重传，并让这个模型在本次运行里一直带着思考，首字变慢。
+    public static func isThinkingParamRejection(_ errorMessage: String) -> Bool {
+        let lower = errorMessage.lowercased()
+        return lower.contains("thinking") || lower.contains("reasoning")
+    }
+
     /// 判定是否为本机或私有局域网自建地址（支持无 API Key 直接就绪）
     public static func isLocalOrPrivateEndpoint(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -128,12 +171,17 @@ public enum LLMProtocolHelpers {
     public static func stripThinkingTags(_ raw: String) -> String {
         var text = raw
         for (openTag, closeTag) in [("<think>", "</think>"), ("<thought>", "</thought>")] {
-            while let start = text.range(of: openTag, options: .caseInsensitive) {
+            var searchStart = text.startIndex
+            while let start = text.range(of: openTag, options: .caseInsensitive, range: searchStart..<text.endIndex) {
                 if let end = text.range(of: closeTag, options: .caseInsensitive, range: start.upperBound..<text.endIndex) {
                     text.removeSubrange(start.lowerBound..<end.upperBound)
-                } else {
+                    searchStart = start.lowerBound
+                } else if text[..<start.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // 未闭合的思考标签仅在位于回复最开头时隐藏（流式思考中），避免正文中间的字面 `<think>` 误截断译文
                     text.removeSubrange(start.lowerBound..<text.endIndex)
                     break
+                } else {
+                    searchStart = start.upperBound
                 }
             }
             if let orphanClose = text.range(of: closeTag, options: .caseInsensitive) {
@@ -210,15 +258,25 @@ public extension LLMProtocolHelpers {
         return delta
     }
 
-    /// 解析 Anthropic `/v1/messages` SSE `data:` 负载中的增量文本 (`content_block_delta` / `text_delta`)
+    /// 解析 Anthropic `/v1/messages` SSE `data:` 负载中的增量文本：
+    /// 兼容标准 `content_block_delta/text_delta`、中转站省略 `delta.type`、`content_block_start` 带初始正文，以及混发 OpenAI `choices[].delta` 分片
     static func parseAnthropicSSEChunk(_ payload: String) -> String? {
         guard let data = payload.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (obj["type"] as? String) == "content_block_delta",
-              let delta = obj["delta"] as? [String: Any],
-              (delta["type"] as? String) == "text_delta",
-              let text = delta["text"] as? String, !text.isEmpty else { return nil }
-        return text
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let kind = obj["type"] as? String
+        if kind == "content_block_delta", let delta = obj["delta"] as? [String: Any] {
+            let dType = (delta["type"] as? String)?.lowercased() ?? ""
+            if dType == "thinking_delta" || dType == "signature_delta" || dType == "input_json_delta" { return nil }
+            if let text = delta["text"] as? String, !text.isEmpty { return text }
+            return nil
+        }
+        if kind == "content_block_start", let blk = obj["content_block"] as? [String: Any] {
+            let bType = (blk["type"] as? String)?.lowercased() ?? ""
+            if bType == "text", let text = blk["text"] as? String, !text.isEmpty { return text }
+            return nil
+        }
+        if obj["choices"] != nil { return parseOpenAISSEChunk(payload) }
+        return nil
     }
 
     /// 解析 Google Gemini `:streamGenerateContent?alt=sse` `data:` 负载中的增量文本（自动跳过思考模型 `thought: true` 分片）
@@ -286,17 +344,20 @@ public extension LLMProtocolHelpers {
         return nil
     }
 
-    /// 提取 Anthropic `/v1/messages` 非流式 JSON 响应文本（自动跳过前置 `thinking` / `redacted_thinking` 推理块）
+    /// 提取 Anthropic `/v1/messages` 非流式 JSON 响应文本（自动跳过前置 `thinking` / `redacted_thinking` 推理块，兼容中转站返回 OpenAI JSON）
     static func extractAnthropicResponseText(from data: Data) -> String? {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let blocks = obj["content"] as? [[String: Any]] else { return nil }
-        let joined = blocks.compactMap { block -> String? in
-            let kind = (block["type"] as? String)?.lowercased() ?? ""
-            if kind == "thinking" || kind == "redacted_thinking" { return nil }
-            return block["text"] as? String
-        }.joined()
-        let cleaned = stripThinkingTags(joined)
-        return cleaned.isEmpty ? nil : cleaned
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let blocks = obj["content"] as? [[String: Any]] {
+            let joined = blocks.compactMap { block -> String? in
+                let kind = (block["type"] as? String)?.lowercased() ?? ""
+                if kind == "thinking" || kind == "redacted_thinking" { return nil }
+                return block["text"] as? String
+            }.joined()
+            let cleaned = stripThinkingTags(joined)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        if obj["choices"] != nil { return extractOpenAIResponseText(from: data) }
+        return nil
     }
 
     /// 提取 Gemini `:generateContent` 非流式 JSON 响应文本（自动跳过 `thought: true` 思考块）
@@ -310,28 +371,95 @@ public extension LLMProtocolHelpers {
         return cleaned.isEmpty ? nil : cleaned
     }
 
-    /// 解包批量多行翻译的 `⟦1⟧ ...` 编号行（保证返回数组长度与原文逐行严格对齐）
-    static func unpackNumberedLines(_ raw: String, original: [String]) -> [String] {
-        var result = original
-        var matched = 0
+    /// 流式批量原位翻译的增量解包快照：尚未输出到的段落为 `nil`（保持原图不被涂白）
+    struct PartialBatchParse: Equatable, Sendable {
+        public let slots: [String?]
+        public let readyCount: Int
+        public let completedCount: Int
+
+        public init(slots: [String?], readyCount: Int, completedCount: Int) {
+            self.slots = slots
+            self.readyCount = readyCount
+            self.completedCount = completedCount
+        }
+    }
+
+    /// 解析流式输出中的 `⟦1⟧ ...` 编号行：
+    /// - 单段（`count == 1`）直接流式返回已输出全文；
+    /// - 多段按 `⟦N⟧` 精确落位，自动跳过末尾尚未闭合的半截编号（如 `"⟦2"`），并支持段内换行续行；
+    /// - 未匹配到任何编号时不臆测位置，待整段结束由 `unpackNumberedLines` 兜底对齐。
+    /// - 传入原文 `sources` 时，每段最多接收「原文行数 − 1」条续行：单行原文不接续行，
+    ///   模型在末尾追加的说明（如「注：以上为界面翻译」）不会被并进最后一段画到截图上。
+    static func unpackPartialNumberedLines(_ raw: String, count: Int, sources: [String]? = nil) -> PartialBatchParse {
+        guard count > 0 else { return PartialBatchParse(slots: [], readyCount: 0, completedCount: 0) }
+        if count == 1 {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { return PartialBatchParse(slots: [nil], readyCount: 0, completedCount: 0) }
+            return PartialBatchParse(slots: [trimmed], readyCount: 1, completedCount: 0)
+        }
+
+        var slots = Array<String?>(repeating: nil, count: count)
+        var completedIndices = Set<Int>()
+        var activeIdx: Int? = nil
+        var continuationLeft = (0..<count).map { i -> Int in
+            guard let sources, sources.indices.contains(i) else { return Int.max }
+            let lines = sources[i].components(separatedBy: .newlines)
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+            return max(0, lines - 1)
+        }
+
         for line in raw.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("⟦"), let closeIdx = trimmed.firstIndex(of: "⟧") else { continue }
-            let numStr = trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx]
-            if let n = Int(numStr), n >= 1, n <= result.count {
-                let content = trimmed[trimmed.index(after: closeIdx)...].trimmingCharacters(in: .whitespaces)
-                if !content.isEmpty {
-                    result[n - 1] = content
-                    matched += 1
+            if trimmed.isEmpty { continue }
+            if trimmed.hasPrefix("```") { continue }
+            if trimmed.hasPrefix("⟦") {
+                if let prev = activeIdx, slots[prev] != nil { completedIndices.insert(prev) }
+                guard let closeIdx = trimmed.firstIndex(of: "⟧") else {
+                    // 末尾半截编号（如 "⟦2"）：仅标记前一段已收尾，绝不把残缺编号画到原图上
+                    activeIdx = nil
+                    continue
+                }
+                let numStr = trimmed[trimmed.index(after: trimmed.startIndex)..<closeIdx]
+                guard let n = Int(numStr), n >= 1, n <= count else {
+                    activeIdx = nil
+                    continue
+                }
+                activeIdx = n - 1
+                var content = String(trimmed[trimmed.index(after: closeIdx)...]).trimmingCharacters(in: .whitespaces)
+                if let stray = content.lastIndex(of: "⟦"), content[stray...].firstIndex(of: "⟧") == nil {
+                    content = String(content[..<stray]).trimmingCharacters(in: .whitespaces)
+                }
+                if !content.isEmpty { slots[n - 1] = content }
+            } else if let cur = activeIdx, continuationLeft[cur] > 0 {
+                continuationLeft[cur] -= 1
+                var piece = trimmed
+                if let stray = piece.lastIndex(of: "⟦"), piece[stray...].firstIndex(of: "⟧") == nil {
+                    piece = String(piece[..<stray]).trimmingCharacters(in: .whitespaces)
+                }
+                if !piece.isEmpty {
+                    slots[cur] = slots[cur].map { "\($0)\n\(piece)" } ?? piece
                 }
             }
         }
-        if matched == 0 {
-            let fallback = raw.components(separatedBy: .newlines)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-            for i in 0..<min(result.count, fallback.count) { result[i] = fallback[i] }
+        let ready = slots.reduce(0) { $0 + ($1 != nil ? 1 : 0) }
+        return PartialBatchParse(slots: slots, readyCount: ready, completedCount: completedIndices.count)
+    }
+
+    /// 解包批量多行翻译的 `⟦1⟧ ...` 编号行（保证返回数组长度与原文逐行严格对齐）
+    static func unpackNumberedLines(_ raw: String, original: [String]) -> [String] {
+        guard !original.isEmpty else { return [] }
+        let parsed = unpackPartialNumberedLines(raw, count: original.count, sources: original)
+        var result = original
+        if parsed.readyCount > 0 {
+            for i in result.indices {
+                if let txt = parsed.slots[i], !txt.isEmpty { result[i] = txt }
+            }
+            return result
         }
+        let fallback = raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("```") }
+        for i in 0..<min(result.count, fallback.count) { result[i] = fallback[i] }
         return result
     }
 
@@ -346,14 +474,20 @@ public extension LLMProtocolHelpers {
         return text
     }
 
-    /// 提取四协议 JSON 响应中的服务端错误文案（兼容顶层 `error` 及 Responses API `response.error`）
+    /// 提取四协议 JSON 响应中的服务端错误文案（兼容 `error.message` / `error.msg` / `error.type` / 顶层 `msg` 及 Responses API `response.error`）
     static func extractErrorMessage(from data: Data) -> String? {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let root = (obj["response"] as? [String: Any]) ?? obj
-        if let err = root["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty { return msg }
-        if let err = obj["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty { return msg }
+        for container in [root["error"] as? [String: Any], obj["error"] as? [String: Any]].compactMap({ $0 }) {
+            if let msg = container["message"] as? String, !msg.isEmpty { return msg }
+            if let msg = container["msg"] as? String, !msg.isEmpty { return msg }
+            if let typ = container["type"] as? String, !typ.isEmpty { return typ }
+        }
         if let errStr = root["error"] as? String, !errStr.isEmpty { return errStr }
+        if let msg = root["message"] as? String, !msg.isEmpty { return msg }
+        if let msg = root["msg"] as? String, !msg.isEmpty { return msg }
         if let msg = obj["message"] as? String, !msg.isEmpty { return msg }
+        if let msg = obj["msg"] as? String, !msg.isEmpty { return msg }
         return nil
     }
 }

@@ -1320,6 +1320,7 @@
 "请先框选需要原位翻译的区域" = "Select the area to translate first";
 "离线翻译" = "Offline translation";
 "正在用「%@」译为%@…" = "Translating into %2$@ with %1$@…";
+"正在用「%@」译为%@ · %@…" = "Translating into %2$@ with %1$@ · %3$@…";
 "选区内未检测到可翻译的文字" = "No text to translate in the selection";
 "✓ 已复制译文（%@ 字）" = "✓ Copied the translation (%@ char(s))";
 "双栏流式对照 ›" = "Side by Side ›";
@@ -1375,7 +1376,7 @@
 "请先框选需要智能打码的区域" = "Select the area to redact first";
 "选区内未检测到 API Key、邮箱、手机号、身份证或 IP" = "No API keys, emails, phone numbers, ID numbers or IPs found in the selection";
 "✓ 已一键遮盖 %@ 处隐私敏感信息（可按 ⌘Z 撤回）" = "✓ Redacted %@ item(s) of sensitive info (⌘Z to undo)";
-"归零圆角 (0%)" = "Reset radius (0%)";
+"输入 0–100 圆角百分比（支持 ↑↓ 微调）" = "Enter 0–100 corner percentage (↑↓ to step)";
 "左右拖拽或滚轮调节圆角比例（100% 为胶囊/正圆）" = "Drag or scroll to set the corner radius (100% is a pill / circle)";
 
 /* Overlay/ToolbarItemsAndSubbar.swift */

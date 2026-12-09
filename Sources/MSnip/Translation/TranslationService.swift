@@ -170,19 +170,20 @@ final class TranslationService {
         return RunResult(translatedText: out, providerName: profile.displayName, profileID: profile.id, usedFallback: false, elapsedMs: ms)
     }
 
-    /// 多行对齐批量翻译（供截图页内原位覆盖翻译 `OverlayInPlaceTranslate` 使用）
+    /// 多行对齐批量翻译（供截图页内原位覆盖翻译 `OverlayInPlaceTranslate` 使用；大模型引擎支持 `onPartial` 流式增量回填）
     func translateBatchLines(
         lines: [String],
         sourceOverride: TranslationSourceLang? = nil,
         targetOverride: TranslationTargetLang? = nil,
-        hostWindow: NSWindow? = nil
+        hostWindow: NSWindow? = nil,
+        onPartial: (@MainActor (LLMProtocolHelpers.PartialBatchParse) -> Void)? = nil
     ) async throws -> (lines: [String], providerName: String) {
         guard !lines.isEmpty else { return ([], "") }
         let source = sourceOverride ?? .auto
         let target = targetOverride ?? settings.targetLang
         let primary = resolveProfile(preferredID: nil)
         do {
-            let res = try await runBatch(lines: lines, source: source, target: target, profile: primary, hostWindow: hostWindow)
+            let res = try await runBatch(lines: lines, source: source, target: target, profile: primary, hostWindow: hostWindow, onPartial: onPartial)
             return (res, primary.displayName)
         } catch let primaryError {
             if Task.isCancelled || primaryError is CancellationError || (primaryError as? URLError)?.code == .cancelled {
@@ -191,7 +192,7 @@ final class TranslationService {
             MSnipLog.warning(.translation, "Batch translation provider kind=\(primary.kind.rawValue) failed", error: primaryError)
             if let fb = resolveReadyFallback(excluding: primary.id) {
                 do {
-                    let res = try await runBatch(lines: lines, source: source, target: target, profile: fb, hostWindow: hostWindow)
+                    let res = try await runBatch(lines: lines, source: source, target: target, profile: fb, hostWindow: hostWindow, onPartial: onPartial)
                     return (res, L("%@ (自动回退)", fb.displayName))
                 } catch let fbError {
                     if Task.isCancelled || fbError is CancellationError || (fbError as? URLError)?.code == .cancelled {
@@ -297,13 +298,22 @@ final class TranslationService {
         source: TranslationSourceLang,
         target: TranslationTargetLang,
         profile: TranslationProviderProfile,
-        hostWindow: NSWindow?
+        hostWindow: NSWindow?,
+        onPartial: (@MainActor (LLMProtocolHelpers.PartialBatchParse) -> Void)?
     ) async throws -> [String] {
         switch profile.kind {
         case .appleNative:
             return try await AppleNativeTranslator.translateBatch(lines: lines, source: source, target: target, hostWindow: hostWindow)
         case .openAICompatible, .openAIResponses, .anthropicCompatible, .geminiNative:
-            return try await LLMTranslator.translateBatchLines(lines: lines, source: source, target: target, profile: profile)
+            return try await LLMTranslator.translateBatchLines(
+                lines: lines,
+                source: source,
+                target: target,
+                profile: profile,
+                onPartial: onPartial.map { cb in
+                    { @Sendable parsed in Task { @MainActor in cb(parsed) } }
+                }
+            )
         case .googleFree, .microsoft, .tencent, .baidu, .youdao, .caiyun, .niutrans, .deepl, .customWebhook:
             return try await CloudAPITranslator.translateLines(lines: lines, source: source, target: target, profile: profile)
         }

@@ -8,7 +8,10 @@ import MSnipCore
 final class InPlaceTranslationOverlayView: NSView {
     var baseImage: CGImage? { didSet { needsDisplay = true } }
     var translatedImage: CGImage? { didSet { needsDisplay = true; onStateChanged?() } }
+    /// 流式翻译中的预览，只用于屏幕显示；复制、保存、贴图只认整段译完的 `translatedImage`，中途导出仍是原图
+    var streamingPreview: CGImage? { didSet { needsDisplay = true } }
     var statusBanner: String? { didSet { needsDisplay = true; onStateChanged?() } }
+    var isTranslating = false
     var activeTask: Task<Void, Never>?
     var onStateChanged: (() -> Void)?
     var onSwitchTargetLang: ((TranslationTargetLang) -> Void)?
@@ -26,7 +29,7 @@ final class InPlaceTranslationOverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        if translatedImage != nil { comparingOriginal = true }
+        if translatedImage != nil || streamingPreview != nil { comparingOriginal = true }
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -66,7 +69,7 @@ final class InPlaceTranslationOverlayView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let activeCG = comparingOriginal ? baseImage : (translatedImage ?? baseImage)
+        let activeCG = comparingOriginal ? baseImage : (translatedImage ?? streamingPreview ?? baseImage)
         if let cg = activeCG {
             ctx.saveGState()
             ctx.translateBy(x: 0, y: bounds.height)
@@ -95,7 +98,7 @@ extension OverlayView {
     /// 原位译文已经出来（不在翻译中、未收起）
     var inPlaceTranslationReady: Bool {
         guard !isRecordingMode, toolbar.inPlaceTranslateActive, let tr = inPlaceTranslateView, !tr.isHidden else { return false }
-        return tr.translatedImage != nil
+        return tr.translatedImage != nil && !tr.isTranslating
     }
 
     func toggleInPlaceTranslate() {
@@ -141,7 +144,8 @@ extension OverlayView {
         }()
         overlay.frame = sel
         overlay.baseImage = baked
-        overlay.translatedImage = nil
+        overlay.translatedImage = nil; overlay.streamingPreview = nil
+        overlay.isTranslating = true
         cachedInPlaceTranslate = nil
         let docCount = doc.objects.count
         let cfg = TranslationService.shared.settings
@@ -159,27 +163,50 @@ extension OverlayView {
             let blocks = await VisionTextExtractor.recognizeParagraphsOffMain(cgImage: baked)
             guard !Task.isCancelled, self.toolbar.inPlaceTranslateActive else { return }
             guard !blocks.isEmpty else {
+                overlay.isTranslating = false
                 overlay.statusBanner = nil
                 self.deactivateInPlaceTranslate()
                 ToastHUD.show(message: L("选区内未检测到可翻译的文字"))
                 return
             }
 
+            let imgScale = max(1.0, self.snapshot.scaleFactor)
+            // 流式渲染合并器：单后台渲染槽位 + 150ms 节流（新段落收尾或首帧立即绘制），流结束由最终全量烘焙覆盖，确保零抖动、零重叠
+            let coalescer = InPlaceStreamCoalescer(
+                baked: baked,
+                blocks: blocks,
+                scale: imgScale,
+                applyPreview: { [weak self, weak overlay] preview in
+                    guard let self, let overlay, self.toolbar.inPlaceTranslateActive else { return }
+                    overlay.streamingPreview = preview
+                }
+            )
+            defer { coalescer.finish() }
+
             do {
                 let srcTexts = blocks.map(\.text)
                 let (translatedLines, usedProvider) = try await TranslationService.shared.translateBatchLines(
                     lines: srcTexts,
                     targetOverride: targetLang,
-                    hostWindow: hostWin
+                    hostWindow: hostWin,
+                    onPartial: { [weak self, weak overlay] parsed in
+                        guard let self, let overlay, !coalescer.isFinished, self.toolbar.inPlaceTranslateActive else { return }
+                        if blocks.count > 1 {
+                            overlay.statusBanner = L("正在用「%@」译为%@ · %@…", activeName, targetLang.displayName, "\(parsed.readyCount)/\(blocks.count)")
+                        }
+                        coalescer.submit(parsed)
+                    }
                 )
+                coalescer.finish()
                 guard !Task.isCancelled, self.toolbar.inPlaceTranslateActive else { return }
-                let imgScale = max(1.0, self.snapshot.scaleFactor)
+                let finalSlots = translatedLines.map(Optional.some)
                 let rendered = await Task.detached(priority: .userInitiated) {
-                    InPlaceTranslateRenderer.bakeParagraphBlocks(onto: baked, blocks: blocks, translations: translatedLines, scaleFactor: imgScale)
+                    InPlaceTranslateRenderer.bakeParagraphBlocks(onto: baked, blocks: blocks, translations: finalSlots, scaleFactor: imgScale)
                 }.value
                 guard !Task.isCancelled, self.toolbar.inPlaceTranslateActive else { return }
+                overlay.isTranslating = false
                 overlay.statusBanner = nil
-                overlay.translatedImage = rendered
+                overlay.translatedImage = rendered; overlay.streamingPreview = nil
                 let joined = translatedLines.joined(separator: "\n")
                 self.cachedInPlaceTranslate = (sel, docCount, OCRDualPaneSeed(
                     sourceTextOverride: srcTexts.joined(separator: "\n"),
@@ -200,7 +227,9 @@ extension OverlayView {
                     }
                 )
             } catch {
+                coalescer.finish()
                 guard !Task.isCancelled else { return }
+                overlay.isTranslating = false
                 overlay.statusBanner = nil
                 self.deactivateInPlaceTranslate()
                 ToastHUD.show(
@@ -222,10 +251,11 @@ extension OverlayView {
         cachedInPlaceTranslate = nil
         guard toolbar.inPlaceTranslateActive || inPlaceTranslateView != nil else { return }
         toolbar.inPlaceTranslateActive = false
+        inPlaceTranslateView?.isTranslating = false
         inPlaceTranslateView?.activeTask?.cancel()
         inPlaceTranslateView?.activeTask = nil
         inPlaceTranslateView?.baseImage = nil
-        inPlaceTranslateView?.translatedImage = nil
+        inPlaceTranslateView?.translatedImage = nil; inPlaceTranslateView?.streamingPreview = nil
         inPlaceTranslateView?.removeFromSuperview()
         inPlaceTranslateView = nil
         updateToolbarLayout(); syncGPUChromeLayers(); syncShortcutTipsView()
@@ -244,6 +274,76 @@ extension OverlayView {
     }
 }
 
+// MARK: - 原位流式合并渲染调度器
+
+/// 原位翻译流式预览合并器：严格单槽位后台出图 + 150ms 节流（首帧或整段收尾立即出图），流结束或取消立即停机，不覆盖终版烘焙图
+@MainActor
+private final class InPlaceStreamCoalescer {
+    private let baked: CGImage
+    private let blocks: [OCRParagraphBlock]
+    private let scale: CGFloat
+    private let applyPreview: (CGImage) -> Void
+    private(set) var isFinished = false
+    private var latest: LLMProtocolHelpers.PartialBatchParse?
+    private var lastBaked: LLMProtocolHelpers.PartialBatchParse?
+    private var lastCompletedCount = 0
+    private var lastBakeAt: TimeInterval = 0
+    private var isBaking = false
+    private var delayTask: Task<Void, Never>?
+
+    init(baked: CGImage, blocks: [OCRParagraphBlock], scale: CGFloat, applyPreview: @escaping (CGImage) -> Void) {
+        self.baked = baked
+        self.blocks = blocks
+        self.scale = scale
+        self.applyPreview = applyPreview
+    }
+
+    func submit(_ parsed: LLMProtocolHelpers.PartialBatchParse) {
+        guard !isFinished else { return }
+        let newlyCompleted = parsed.completedCount > lastCompletedCount
+        if newlyCompleted { lastCompletedCount = parsed.completedCount }
+        latest = parsed
+        schedule(immediate: newlyCompleted)
+    }
+
+    func finish() {
+        isFinished = true
+        delayTask?.cancel()
+        delayTask = nil
+    }
+
+    private func schedule(immediate: Bool) {
+        guard !isFinished, !isBaking, let target = latest, target != lastBaked else { return }
+        let elapsed = ProcessInfo.processInfo.systemUptime - lastBakeAt
+        let waitSec = (immediate || lastBakeAt == 0) ? 0 : max(0, 0.15 - elapsed)
+        if waitSec > 0.005 {
+            guard delayTask == nil else { return }
+            delayTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(waitSec * 1_000_000_000))
+                guard let self else { return }
+                self.delayTask = nil
+                self.schedule(immediate: true)
+            }
+            return
+        }
+        delayTask?.cancel(); delayTask = nil
+        isBaking = true
+        lastBaked = target
+        lastBakeAt = ProcessInfo.processInfo.systemUptime
+        let slots = target.slots, base = baked, blks = blocks, sc = scale
+        Task { @MainActor [weak self] in
+            let preview = await Task.detached(priority: .userInitiated) {
+                InPlaceTranslateRenderer.bakeParagraphBlocks(onto: base, blocks: blks, translations: slots, scaleFactor: sc)
+            }.value
+            guard let self else { return }
+            self.isBaking = false
+            guard !self.isFinished else { return }
+            if let preview { self.applyPreview(preview) }
+            if self.latest != self.lastBaked { self.schedule(immediate: false) }
+        }
+    }
+}
+
 // MARK: - 原位译文抹底与贴合渲染器
 
 /// 纯 CoreGraphics + CoreText 段落级原位翻译位图烘焙器（100% 后台线程安全，支持多行自然折行与自适应底色融合）
@@ -251,7 +351,7 @@ private enum InPlaceTranslateRenderer {
     static func bakeParagraphBlocks(
         onto base: CGImage,
         blocks: [OCRParagraphBlock],
-        translations: [String],
+        translations: [String?],
         scaleFactor: CGFloat = 2.0
     ) -> CGImage? {
         let w = base.width, h = base.height, sc = max(1.0, scaleFactor)
@@ -271,20 +371,29 @@ private enum InPlaceTranslateRenderer {
         let W = CGFloat(w), H = CGFloat(h)
         // 左下角原点（CGContext）与左上角原点（采样器、排版）互换：y 翻转，两次即还原
         func flipped(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: H - r.maxY, width: r.width, height: r.height) }
-        func sourceRect(_ blk: OCRParagraphBlock) -> CGRect {
+        func rawSourceRect(_ blk: OCRParagraphBlock) -> CGRect {
+            let bx = max(2, blk.box.minX * W), by = max(2, blk.box.minY * H)
+            let bx2 = min(W - 2, blk.box.maxX * W), by2 = min(H - 2, blk.box.maxY * H)
+            return CGRect(x: bx, y: by, width: max(8, bx2 - bx), height: max(8, by2 - by))
+        }
+        func paddedSourceRect(_ blk: OCRParagraphBlock) -> CGRect {
             let lineHPx = max(12, blk.avgLineHeight * H)
-            let padX = max(5, lineHPx * 0.22), padY = max(3, lineHPx * 0.16)
+            let padX = max(4, lineHPx * 0.20), padY = max(1.5, lineHPx * 0.10)
             let bx = max(2, blk.box.minX * W - padX), by = max(2, blk.box.minY * H - padY)
             let bx2 = min(W - 2, blk.box.maxX * W + padX), by2 = min(H - 2, blk.box.maxY * H + padY)
             return CGRect(x: bx, y: by, width: max(8, bx2 - bx), height: max(8, by2 - by))
         }
-        // 先算出所有段落的原文底色块：译文向外扩时既不能压住别的段落，也不能压住先扩出去的底色块
-        let sourceRects = blocks.map(sourceRect)
+        // 先算出所有段落的原文底色块并切分紧邻竖向重叠：译文既不会涂盖上一行，向外扩时也不压住其他段落
+        let rawTopLeft = blocks.map { flipped(rawSourceRect($0)) }
+        let paddedTopLeft = blocks.map { flipped(paddedSourceRect($0)) }
+        let sourceRects = TranslationPatchLayout.resolveVerticalOverlaps(paddedTopLeft, rawBoxes: rawTopLeft, gap: max(1.0, sc))
+            .map(flipped)
         var placed: [CGRect] = []
         let safeBounds = CGRect(x: 2, y: 2, width: max(8, W - 4), height: max(8, H - 4))
 
         for (i, blk) in blocks.enumerated() where translations.indices.contains(i) {
-            let text = translations[i].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let rawText = translations[i] else { continue }
+            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
 
             let lineHPx = max(12, blk.avgLineHeight * H)
@@ -490,22 +599,30 @@ private enum InPlaceTranslateRenderer {
         ).height)
     }
 
-    /// 这块区域（左上角原点像素坐标）在原图上是否基本只有底色：每隔 3 像素采样，容忍 ≤ 5% 的极细杂色/1px 缩进参考线，遇到真实文字或图标立即停住
+    /// 这块区域（左上角原点像素坐标）在原图上是否基本只有底色：
+    /// 按 48px 水平分桶 + 2px 细采样，防止宽长条左侧的一小段浅灰文字被大面积纯黑底色稀释漏检，遇到真实文字或图标立即停住。
     private static func isPlain(sampler: PixelSampler, region r: CGRect, like bg: (Int, Int, Int)) -> Bool {
         let x0 = Int(r.minX.rounded(.down)), x1 = Int(r.maxX.rounded(.up)) - 1
         let y0 = Int(r.minY.rounded(.down)), y1 = Int(r.maxY.rounded(.up)) - 1
         guard x1 >= x0, y1 >= y0 else { return true }
-        var total = 0, outliers = 0
-        for y in stride(from: y0, through: y1, by: 3) {
-            for x in stride(from: x0, through: x1, by: 3) {
-                total += 1
-                let c = sampler.sampleRGB(px: x, py: y)
-                if max(abs(c.0 - bg.0), abs(c.1 - bg.1), abs(c.2 - bg.2)) > 30 {
-                    outliers += 1
+        let chunkW = 48
+        var cx = x0
+        while cx <= x1 {
+            let cxEnd = min(x1, cx + chunkW - 1)
+            var total = 0, outliers = 0
+            for y in stride(from: y0, through: y1, by: 2) {
+                for x in stride(from: cx, through: cxEnd, by: 2) {
+                    total += 1
+                    let c = sampler.sampleRGB(px: x, py: y)
+                    if max(abs(c.0 - bg.0), abs(c.1 - bg.1), abs(c.2 - bg.2)) > 24 {
+                        outliers += 1
+                    }
                 }
             }
+            if total > 0 && (outliers * 25 > total || outliers >= 4) { return false }
+            cx = cxEnd + 1
         }
-        return total == 0 || outliers * 20 <= total
+        return true
     }
 
     private static func samplePerimeterColor(

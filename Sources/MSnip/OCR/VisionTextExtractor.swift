@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import MSnipCore
+import CoreML
 import Vision
 import VisionKit
 
@@ -42,7 +43,7 @@ enum SharedLiveAnalyzer {
     private static var inFlightCount: Int = 0
     private static var releaseWork: DispatchWorkItem?
 
-    /// 按需懒加载并在闲置 25s 后自动释放 VisionKit / Neural Engine 神经缓冲（省去 ~80–120 MB 常驻脏内存）
+    /// 按需懒加载并在闲置 60s 后自动释放 VisionKit / Neural Engine 神经缓冲（减少重复冷连接卡顿，同时兼顾低待机内存）
     static var instance: ImageAnalyzer {
         let inst = cached ?? { let a = ImageAnalyzer(); cached = a; return a }()
         scheduleIdleRelease()
@@ -67,7 +68,7 @@ enum SharedLiveAnalyzer {
             }
         }
         releaseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 25.0, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60.0, execute: work)
     }
 }
 
@@ -77,42 +78,6 @@ enum SharedLiveAnalyzer {
 /// 2. 实况图层：并发运行 `VisionKit.ImageAnalyzer` 驱动左侧原图划词交互，同时作为特殊艺术字兜底。
 enum VisionTextExtractor {
     private static let ocrLanguages = ["zh-Hans", "zh-Hant", "en-US", "ja-JP", "ko-KR"]
-
-    @MainActor
-    static func recognizeAsync(
-        from cgImage: CGImage,
-        exactCodeMode: Bool = false,
-        completion: @escaping @MainActor (OCRRecognitionOutput) -> Void
-    ) {
-        Task { @MainActor in
-            async let visionResult = performAccurateVisionOCR(cgImage: cgImage, exactCodeMode: exactCodeMode)
-            async let liveResult: AnyObject? = analyzeLiveTextOverlay(cgImage: cgImage)
-
-            let (observations, qrList) = await visionResult
-            let liveObj = await liveResult
-
-            var preserved = OCRTextFormatter.format(observations, mode: .preserveLines)
-            var merged = OCRTextFormatter.format(observations, mode: .mergeParagraphs)
-            let table = OCRTableFormatter.extractTable(from: observations, imageSize: CGSize(width: cgImage.width, height: cgImage.height))
-
-            // 若精确 Vision 未检出（如极度艺术字/竖排海报），回退使用 VisionKit transcript 兜底
-            if preserved.isEmpty, let analysis = liveObj as? ImageAnalysis {
-                let fallback = OCRTextFormatter.sanitizeLine(analysis.transcript)
-                if !fallback.isEmpty {
-                    preserved = fallback
-                    merged = OCRTextFormatter.mergeTranscriptLines(fallback)
-                }
-            }
-
-            completion(OCRRecognitionOutput(
-                qrPayloads: qrList,
-                preservedText: preserved,
-                mergedText: merged,
-                tableResult: table,
-                liveAnalysisObject: liveObj
-            ))
-        }
-    }
 
     /// 轻量后台二维码/条形码快速扫描（返回归一化位置框与类型，优先走独立 Vision 子进程，主进程零神经网络内存驻留）
     static func detectBarcodeItemsOffMain(cgImage: CGImage) async -> [DetectedBarcode] {
@@ -174,12 +139,45 @@ enum VisionTextExtractor {
 
     // MARK: - Live Text & Vision Pipelines
 
+    /// 将 VisionKit `ImageAnalysis` 转成兜底识字结果（仅在主 Vision 引擎未识别出艺术字/竖排文字时补位）
+    static func fallbackOutput(from liveAnalysis: AnyObject?, existingQR: [String] = []) -> OCRRecognitionOutput? {
+        guard let analysis = liveAnalysis as? ImageAnalysis else { return nil }
+        let fallback = OCRTextFormatter.sanitizeLine(analysis.transcript)
+        guard !fallback.isEmpty else { return nil }
+        let merged = OCRTextFormatter.mergeTranscriptLines(fallback)
+        return OCRRecognitionOutput(
+            qrPayloads: existingQR,
+            preservedText: fallback,
+            mergedText: merged,
+            tableResult: nil,
+            liveAnalysisObject: liveAnalysis
+        )
+    }
+
     @MainActor
-    static func analyzeLiveTextOverlay(cgImage: CGImage) async -> AnyObject? {
+    static func analyzeLiveTextOverlay(cgImage: CGImage, timeoutSeconds: Double = 12.0) async -> AnyObject? {
         guard ImageAnalyzer.isSupported else { return nil }
         var cfg = ImageAnalyzer.Configuration([.text, .machineReadableCode])
         cfg.locales = ["zh-Hans", "zh-Hant", "en-US", "ja-JP"]
-        return (try? await SharedLiveAnalyzer.analyze(cgImage, configuration: cfg)) as AnyObject?
+        // 不用 withTaskGroup：VisionKit 的 ImageAnalyzer.analyze 不响应 Swift 取消，
+        // 若 mediaanalysisd 挂起，withTaskGroup 退出作用域仍会死等；改用单次续体保证超时立返。
+        return await withCheckedContinuation { cont in
+            var resumed = false
+            let finish: @MainActor (AnyObject?) -> Void = { obj in
+                guard !resumed else { return }
+                resumed = true
+                cont.resume(returning: obj)
+            }
+            let work = Task { @MainActor in
+                let obj = (try? await SharedLiveAnalyzer.analyze(cgImage, configuration: cfg)) as AnyObject?
+                finish(obj)
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(max(1.0, timeoutSeconds) * 1_000_000_000))
+                work.cancel()
+                finish(nil)
+            }
+        }
     }
 
     private static func performAccurateVisionOCR(
@@ -196,28 +194,33 @@ enum VisionTextExtractor {
         return (resp.observations, resp.barcodes)
     }
 
-    /// 进程内实际 Vision 统一执行入口（由 `--vision-worker` 子进程直接调用，亦作为子进程不可用时的透明回退）
+    /// 进程内实际 Vision 统一执行入口（由 `--vision-worker` 子进程直接调用，亦作为子进程不可用/超时时的透明回退）
     static func runInProcess(
         op: VisionWorkerOp,
         cgImage: CGImage,
         exactCodeMode: Bool = false,
-        detectBarcodes: Bool = false
+        detectBarcodes: Bool = false,
+        cpuFallback: Bool = false
     ) -> VisionWorkerResponse {
         switch op {
         case .ocr:
-            let (obs, codes) = runAccurateVisionOCRInProcess(cgImage: cgImage, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes)
-            let repaired = recoveringTableCells(in: cgImage, observations: obs)
+            let (obs, codes) = runAccurateVisionOCRInProcess(
+                cgImage: cgImage, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cpuFallback: cpuFallback
+            )
+            let repaired = cpuFallback ? obs : recoveringTableCells(in: cgImage, observations: obs)
             return VisionWorkerResponse(observations: repaired, barcodes: codes)
         case .formula:
-            if let line = recognizeInlineFormula(in: cgImage) {
+            if !cpuFallback, let line = recognizeInlineFormula(in: cgImage) {
                 return VisionWorkerResponse(observations: [line])
             }
-            let (obs, _) = runAccurateVisionOCRInProcess(cgImage: cgImage, exactCodeMode: false, detectBarcodes: false)
+            let (obs, _) = runAccurateVisionOCRInProcess(
+                cgImage: cgImage, exactCodeMode: false, detectBarcodes: false, cpuFallback: cpuFallback
+            )
             return VisionWorkerResponse(observations: obs)
         case .barcodes:
             return VisionWorkerResponse(barcodeItems: runDetectBarcodesInProcess(cgImage: cgImage))
         case .sensitiveBoxes:
-            return VisionWorkerResponse(sensitiveBoxes: runDetectSensitiveBoxesInProcess(cgImage: cgImage))
+            return VisionWorkerResponse(sensitiveBoxes: runDetectSensitiveBoxesInProcess(cgImage: cgImage, cpuFallback: cpuFallback))
         }
     }
 
@@ -237,12 +240,14 @@ enum VisionTextExtractor {
         return DetectedBarcode.deduplicated(rawItems)
     }
 
-    private static func runDetectSensitiveBoxesInProcess(cgImage: CGImage) -> [CGRect] {
+    private static func runDetectSensitiveBoxesInProcess(cgImage: CGImage, cpuFallback: Bool = false) -> [CGRect] {
         let prepared = OCRImagePreprocessor.prepare(cgImage)
         var lines: [(item: VNRecognizedTextObservation, text: VNRecognizedText, enhanced: Bool)] = []
-        for enhanced in [true, false] {
-            let textReq = makeAccurateTextRequest(exactCodeMode: true)
-            try? VNImageRequestHandler(cgImage: enhanced ? prepared.cgImage : cgImage, options: [:]).perform([textReq])
+        let passes = cpuFallback ? [false] : [true, false]
+        for enhanced in passes {
+            let target = enhanced ? prepared.cgImage : cgImage
+            let textReq = makeAccurateTextRequest(exactCodeMode: true, imageHeight: target.height, cpuFallback: cpuFallback)
+            try? VNImageRequestHandler(cgImage: target, options: [:]).perform([textReq])
             for item in textReq.results ?? [] {
                 if let best = item.topCandidates(1).first { lines.append((item, best, enhanced)) }
             }
@@ -268,13 +273,16 @@ enum VisionTextExtractor {
     private static func runAccurateVisionOCRInProcess(
         cgImage: CGImage,
         exactCodeMode: Bool,
-        detectBarcodes: Bool = true
+        detectBarcodes: Bool = true,
+        cpuFallback: Bool = false
     ) -> ([OCRLineObservation], [String]) {
         // 超长图分段识别（见 OCRStripPlanner）：整张交给 Vision 会一个字都认不出
         let vertical = cgImage.height >= cgImage.width
         let longLength = vertical ? cgImage.height : cgImage.width
         let strips = OCRStripPlanner.strips(longLength: longLength, crossLength: vertical ? cgImage.width : cgImage.height)
-        guard strips.count > 1 else { return recognizeSingleImage(cgImage, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes) }
+        guard strips.count > 1 else {
+            return recognizeSingleImage(cgImage, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cpuFallback: cpuFallback)
+        }
         var observations: [OCRLineObservation] = []
         var codes: [String] = []
         for strip in strips {
@@ -283,7 +291,7 @@ enum VisionTextExtractor {
                 ? CGRect(x: 0, y: r.lowerBound, width: cgImage.width, height: r.count)
                 : CGRect(x: r.lowerBound, y: 0, width: r.count, height: cgImage.height)
             guard let piece = cgImage.cropping(to: crop) else { continue }
-            let (obs, found) = recognizeSingleImage(piece, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes)
+            let (obs, found) = recognizeSingleImage(piece, exactCodeMode: exactCodeMode, detectBarcodes: detectBarcodes, cpuFallback: cpuFallback)
             for o in obs {
                 let box = OCRStripPlanner.mapBox(o.box, strip: r, longLength: longLength, vertical: vertical)
                 guard strip.owned.contains(OCRStripPlanner.centerPosition(of: box, longLength: longLength, vertical: vertical)) else { continue }
@@ -297,10 +305,11 @@ enum VisionTextExtractor {
     static func recognizeSingleImage(
         _ cgImage: CGImage,
         exactCodeMode: Bool,
-        detectBarcodes: Bool
+        detectBarcodes: Bool,
+        cpuFallback: Bool = false
     ) -> ([OCRLineObservation], [String]) {
         let prepared = OCRImagePreprocessor.prepare(cgImage)
-        let textReq = makeAccurateTextRequest(exactCodeMode: exactCodeMode)
+        let textReq = makeAccurateTextRequest(exactCodeMode: exactCodeMode, imageHeight: prepared.cgImage.height, cpuFallback: cpuFallback)
         var requests: [VNRequest] = [textReq]
         var barcodeReq: VNDetectBarcodesRequest?
         if detectBarcodes {
@@ -332,14 +341,31 @@ enum VisionTextExtractor {
         return (observations, qrPayloads)
     }
 
-    static func makeAccurateTextRequest(exactCodeMode: Bool) -> VNRecognizeTextRequest {
+    static func makeAccurateTextRequest(
+        exactCodeMode: Bool,
+        imageHeight: Int = 0,
+        cpuFallback: Bool = false
+    ) -> VNRecognizeTextRequest {
         let req = VNRecognizeTextRequest()
         req.revision = VNRecognizeTextRequestRevision3
         req.automaticallyDetectsLanguage = true
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = !exactCodeMode
         req.recognitionLanguages = ocrLanguages
-        req.minimumTextHeight = 0.0
+        // 过滤小于 6px 的图标微噪点，防止大图/复杂 UI 上 Vision 耗时暴涨，同时完整保留 8–9px 小号字
+        req.minimumTextHeight = imageHeight > 0 ? Float(min(0.006, 6.0 / CGFloat(imageHeight))) : 0.0
+        if cpuFallback { pinToCPU(req) }
         return req
+    }
+
+    /// 子进程超时后的回退：仍用高精度（`.fast` 只认 6 种拉丁语言，中日韩会认不出），
+    /// 但只用处理器计算，绕开卡住子进程的神经网络引擎编译
+    private static func pinToCPU(_ req: VNRequest) {
+        guard let stages = try? req.supportedComputeStageDevices else { return }
+        for (stage, devices) in stages {
+            if let cpu = devices.first(where: { if case .cpu = $0 { return true }; return false }) {
+                req.setComputeDevice(cpu, for: stage)
+            }
+        }
     }
 }

@@ -439,7 +439,79 @@ public enum CollageOverlaysRenderer {
         ctx.restoreGState()
     }
 
-    /// 绘制自定义水印（角标模式：右下角双层对比微标；平铺模式：全图 -24° 防盗斜纹水印；`opacity` 控制强度，`sizeScale` 控制字号缩放）
+    /// 按画布几何尺寸计算水印自适应参考边长与默认边距（兼顾小图可读性、长宽极端比例与大图克制感）
+    public static func adaptiveWatermarkMetrics(for canvasRect: CGRect) -> (effRef: CGFloat, margin: CGFloat) {
+        let w = max(1, canvasRect.width), h = max(1, canvasRect.height)
+        let minSide = min(w, h)
+        let effRef = min(sqrt(w * h), minSide * 2.2)
+        let margin = max(4, min(round(10.0 * pow(effRef / 520.0, 0.55)), floor(minSide * 0.08)))
+        return (effRef, margin)
+    }
+
+    /// 计算水印自适应基础字号（随截面积与长短边亚线性平滑缩放，小图不过小、大图不突兀、扁窄条不过高）
+    public static func adaptiveWatermarkFontSize(
+        style: CollageWatermarkStyle,
+        canvasRect: CGRect,
+        sizeScale: CGFloat = 1.0
+    ) -> CGFloat {
+        guard style != .none else { return 0 }
+        let w = max(1, canvasRect.width), h = max(1, canvasRect.height)
+        let maxSide = max(w, h)
+        let (effRef, margin) = adaptiveWatermarkMetrics(for: canvasRect)
+        let scaleMul = CaptureWatermarkConfig.clampedSizeScale(sizeScale)
+        switch style {
+        case .none: return 0
+        case .corner:
+            let maxPillH = max(12, h - margin * 2)
+            var base = 13.5 * pow(effRef / 520.0, 0.46)
+            if effRef > 1600 { base *= pow(effRef / 1600.0, 0.25) }
+            let maxFont = max(7, min(200, floor(maxPillH * 0.58)))
+            return min(maxFont, max(6, round(base * scaleMul * 2) / 2))
+        case .tiled:
+            var base = 20.0 * pow(effRef / 520.0, 0.50)
+            if effRef > 1600 { base *= pow(effRef / 1600.0, 0.22) }
+            let maxFont = max(10, min(260, round(min(maxSide * 0.24, effRef * 0.30))))
+            return min(maxFont, max(6, round(base * scaleMul * 2) / 2))
+        }
+    }
+
+    /// 计算带圆角画布内角标水印的安全定位区（返回 `minY`、左右安全内缩 `insetX` 与可用最大宽度），
+    /// 让角标胶囊在大圆角/胶囊形截图中沿 45° 内弧同心避让，绝不被圆角裁切截断
+    public static func cornerWatermarkSafeLayout(
+        canvasRect: CGRect,
+        cornerRadius: CGFloat,
+        margin: CGFloat,
+        pillHeight: CGFloat
+    ) -> (minY: CGFloat, insetX: CGFloat, maxPillW: CGFloat) {
+        let w = max(1, canvasRect.width), h = max(1, canvasRect.height)
+        let r = min(max(0, cornerRadius), min(w, h) * 0.5)
+        let effH = min(pillHeight, max(1, h - margin * 2))
+        let rp = effH * 0.48
+        let ri = max(0, r - margin)
+        let diff = ri - rp
+        guard diff > 0.5 else {
+            return (canvasRect.minY + margin, margin, max(16, w - margin * 2))
+        }
+        let diagInset = diff * (1.0 - sqrt(0.5))
+        let maxLiftY = max(margin, (h - effH) * 0.5)
+        var offsetY = min(maxLiftY, margin + diagInset)
+        func safeInsetX(at yOff: CGFloat) -> CGFloat {
+            let cyB = yOff + rp
+            let cyT = yOff + effH - rp
+            let dy = max(max(0, r - cyB), max(0, cyT - (h - r)))
+            let dx = sqrt(max(0, diff * diff - dy * dy))
+            return max(margin, r - rp - dx)
+        }
+        var insetX = safeInsetX(at: offsetY)
+        // 极窄小圆/细长竖条底部弦宽过小时，继续上移至更宽处，避免角标被压得过窄
+        if (w - insetX * 2) < min(w - margin * 2, 48), maxLiftY > offsetY {
+            offsetY = min(maxLiftY, max(offsetY, r - rp))
+            insetX = safeInsetX(at: offsetY)
+        }
+        return (canvasRect.minY + offsetY, insetX, max(16, w - insetX * 2))
+    }
+
+    /// 绘制自定义水印（角标模式：右下角双层对比微标；平铺模式：居中对称 -24° 斜纹水印；`opacity` 控制强度，`sizeScale` 控制字号缩放，`cornerRadius` 供角标自动避让圆角裁切）
     public static func drawWatermark(
         text rawText: String,
         style: CollageWatermarkStyle,
@@ -447,72 +519,119 @@ public enum CollageOverlaysRenderer {
         isDarkBg: Bool,
         opacity: CGFloat = 1.0,
         sizeScale: CGFloat = 1.0,
+        cornerRadius: CGFloat = 0,
         ctx: CGContext
     ) {
-        guard style != .none else { return }
+        guard style != .none, canvasRect.width >= 1, canvasRect.height >= 1 else { return }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = trimmed.isEmpty ? "MSnip" : trimmed
-        let ref = min(canvasRect.width, canvasRect.height)
+        let (_, margin) = adaptiveWatermarkMetrics(for: canvasRect)
         let alphaScale = min(1.0, max(0.10, opacity))
         let scaleMul = CaptureWatermarkConfig.clampedSizeScale(sizeScale)
 
         switch style {
         case .none: return
         case .corner:
-            let maxCornerFont = max(84, min(220, round(ref * 0.24)))
-            var fontSize = min(maxCornerFont, max(6, round(ref * 0.030 * scaleMul)))
-            let margin = max(10, round(ref * 0.028))
-            let maxPillW = max(36, canvasRect.width - margin * 2)
-            let makeCornerLine: (CGFloat) -> (CTLine, CGFloat, CGFloat, CGFloat) = { sz in
+            let maxPillH = max(12, canvasRect.height - margin * 2)
+            let maxWidthRatio: CGFloat = scaleMul <= 1.0
+                ? 0.82
+                : min(1.0, 0.82 + 0.18 * min(1.0, (scaleMul - 1.0) / 1.5))
+            let ratioCapW = floor(canvasRect.width * maxWidthRatio)
+            var fontSize = adaptiveWatermarkFontSize(style: .corner, canvasRect: canvasRect, sizeScale: scaleMul)
+            let makeCornerLine: (CGFloat) -> (line: CTLine, tw: CGFloat, inkMinY: CGFloat, inkMaxY: CGFloat, inkH: CGFloat, inkMidX: CGFloat) = { sz in
                 let l = makeCTLine(text, fontSize: sz, bold: true, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92 * alphaScale))
                 var a: CGFloat = 0, d: CGFloat = 0, ld: CGFloat = 0
                 let w = CGFloat(CTLineGetTypographicBounds(l, &a, &d, &ld))
-                return (l, w, a, d)
+                let gp = CTLineGetBoundsWithOptions(l, .useGlyphPathBounds)
+                let hasInk = !gp.isNull && !gp.isEmpty && gp.height >= 1 && gp.width >= 1
+                let minY = hasInk ? gp.minY : -d
+                let maxY = hasInk ? gp.maxY : a
+                let inkH = max(sz * 0.85, maxY - minY)
+                let midX = hasInk ? (gp.minX + gp.maxX) * 0.5 : w * 0.5
+                return (l, w, minY, maxY, inkH, midX)
             }
-            var (line, tw, asc, desc) = makeCornerLine(fontSize)
-            var padX = max(6, round(fontSize * 0.56))
-            if tw + padX * 2 > maxPillW, tw > 1 {
-                let fitRatio = max(0.25, (maxPillW - 12) / (tw + padX * 2))
-                fontSize = max(6, floor(fontSize * fitRatio))
-                (line, tw, asc, desc) = makeCornerLine(fontSize)
-                padX = max(6, round(fontSize * 0.56))
+            var m = makeCornerLine(fontSize)
+            var padX = max(4, round(fontSize * 0.54))
+            var pillH = min(maxPillH, max(12, round(m.inkH + fontSize * 0.56)))
+            var safe = cornerWatermarkSafeLayout(canvasRect: canvasRect, cornerRadius: cornerRadius, margin: margin, pillHeight: pillH)
+            var maxPillW = max(16, min(safe.maxPillW, ratioCapW))
+            for _ in 0..<3 where m.tw + padX * 2 > maxPillW && fontSize > 5 {
+                let fitRatio = (maxPillW - 2) / max(1, m.tw + padX * 2)
+                let nextFont = max(5, floor(fontSize * fitRatio * 2) / 2)
+                if nextFont >= fontSize - 0.01 { break }
+                fontSize = nextFont
+                m = makeCornerLine(fontSize)
+                padX = max(4, round(fontSize * 0.54))
+                pillH = min(maxPillH, max(12, round(m.inkH + fontSize * 0.56)))
+                safe = cornerWatermarkSafeLayout(canvasRect: canvasRect, cornerRadius: cornerRadius, margin: margin, pillHeight: pillH)
+                maxPillW = max(16, min(safe.maxPillW, ratioCapW))
             }
-            let pillH = max(14, round(asc + desc + fontSize * 0.50)), pillW = min(maxPillW, round(tw + padX * 2))
-            let pill = CGRect(x: canvasRect.maxX - margin - pillW, y: canvasRect.minY + margin, width: pillW, height: pillH)
-            let path = CGPath(roundedRect: pill, cornerWidth: pillH * 0.48, cornerHeight: pillH * 0.48, transform: nil)
+            let rawPillH = max(12, round(m.inkH + fontSize * 0.56))
+            if rawPillH > maxPillH, fontSize > 5 {
+                let hr = maxPillH / max(1, rawPillH)
+                fontSize = max(5, floor(fontSize * hr * 2) / 2)
+                m = makeCornerLine(fontSize)
+                padX = max(4, round(fontSize * 0.54))
+                pillH = min(maxPillH, max(12, round(m.inkH + fontSize * 0.56)))
+                safe = cornerWatermarkSafeLayout(canvasRect: canvasRect, cornerRadius: cornerRadius, margin: margin, pillHeight: pillH)
+                maxPillW = max(16, min(safe.maxPillW, ratioCapW))
+            }
+            let pillW = min(maxPillW, max(16, round(m.tw + padX * 2)))
+            let pill = CGRect(x: canvasRect.maxX - safe.insetX - pillW, y: safe.minY, width: pillW, height: pillH)
+            let cornerR = min(pillH * 0.48, pillW * 0.5)
+            let path = CGPath(roundedRect: pill, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil)
             ctx.saveGState()
             ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.08, blue: 0.12, alpha: (isDarkBg ? 0.58 : 0.48) * alphaScale))
             ctx.addPath(path); ctx.fillPath()
             ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.22 * alphaScale))
             ctx.setLineWidth(0.8); ctx.addPath(path); ctx.strokePath()
+            ctx.addPath(path); ctx.clip()
             ctx.textMatrix = .identity
-            ctx.textPosition = CGPoint(x: pill.midX - tw * 0.5, y: pill.midY - (asc - desc) * 0.5)
-            CTLineDraw(line, ctx)
+            ctx.textPosition = CGPoint(x: pill.midX - m.inkMidX, y: pill.midY - (m.inkMinY + m.inkMaxY) * 0.5)
+            CTLineDraw(m.line, ctx)
             ctx.restoreGState()
 
         case .tiled:
-            let maxTiledFont = max(120, min(280, round(ref * 0.34)))
-            let fontSize = min(maxTiledFont, max(7, round(ref * 0.042 * scaleMul)))
+            let diag = hypot(canvasRect.width, canvasRect.height)
+            var fontSize = adaptiveWatermarkFontSize(style: .tiled, canvasRect: canvasRect, sizeScale: scaleMul)
             let fg = isDarkBg
                 ? CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.24 * alphaScale)
                 : CGColor(srgbRed: 0.10, green: 0.12, blue: 0.18, alpha: 0.20 * alphaScale)
-            let line = makeCTLine(text, fontSize: fontSize, bold: true, color: fg)
-            var asc: CGFloat = 0, desc: CGFloat = 0, lead: CGFloat = 0
-            let tw = max(24, CGFloat(CTLineGetTypographicBounds(line, &asc, &desc, &lead)))
-            let stepX = max(tw + fontSize * 2.4, fontSize * 6.0), stepY = max(fontSize * 3.8, 32)
-            let diag = hypot(canvasRect.width, canvasRect.height)
+            let makeTiledLine: (CGFloat) -> (CTLine, CGFloat, CGFloat, CGFloat) = { sz in
+                let l = makeCTLine(text, fontSize: sz, bold: true, color: fg)
+                var a: CGFloat = 0, d: CGFloat = 0, ld: CGFloat = 0
+                let w = max(16, CGFloat(CTLineGetTypographicBounds(l, &a, &d, &ld)))
+                return (l, w, a, d)
+            }
+            var (line, tw, asc, desc) = makeTiledLine(fontSize)
+            let maxTileRatio: CGFloat = scaleMul <= 1.0
+                ? 0.68
+                : min(0.92, 0.68 + 0.24 * min(1.0, (scaleMul - 1.0) / 2.0))
+            let maxTileW = max(44, diag * maxTileRatio)
+            if tw > maxTileW, fontSize > 6 {
+                let fitRatio = maxTileW / max(1, tw)
+                fontSize = max(6, floor(fontSize * fitRatio * 2) / 2)
+                (line, tw, asc, desc) = makeTiledLine(fontSize)
+            }
+            let stepX = max(tw + fontSize * 1.8, fontSize * 4.8)
+            let stepY = max(fontSize * 3.2, 22)
+            let halfSpan = diag * 0.65
+            let maxRows = max(1, Int(ceil(halfSpan / stepY)) + 1)
+            let maxCols = max(1, Int(ceil((halfSpan + tw) / stepX)) + 1)
+            let baselineShift = (asc - desc) * 0.5
             ctx.saveGState()
             ctx.clip(to: canvasRect)
             ctx.translateBy(x: canvasRect.midX, y: canvasRect.midY)
             ctx.rotate(by: -24.0 * .pi / 180.0)
             ctx.textMatrix = .identity
-            var row = 0, y = -diag * 0.65
-            while y <= diag * 0.65 {
-                var x = -diag * 0.65 + (row % 2 == 0 ? 0 : stepX * 0.5)
-                while x <= diag * 0.65 {
-                    ctx.textPosition = CGPoint(x: x, y: y); CTLineDraw(line, ctx); x += stepX
+            for row in -maxRows...maxRows {
+                let y = CGFloat(row) * stepY - baselineShift
+                let rowShift: CGFloat = (row & 1) == 0 ? 0 : stepX * 0.5
+                for col in -maxCols...maxCols {
+                    let x = CGFloat(col) * stepX + rowShift - tw * 0.5
+                    ctx.textPosition = CGPoint(x: x, y: y)
+                    CTLineDraw(line, ctx)
                 }
-                y += stepY; row += 1
             }
             ctx.restoreGState()
         }

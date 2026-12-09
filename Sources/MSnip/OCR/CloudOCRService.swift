@@ -315,7 +315,7 @@ enum VisionLLMOCRService {
     private static let ocrSystemPrompt = """
     You are a high-precision OCR engine. Transcribe ALL visible text in the image faithfully and verbatim.
     Rules:
-    - Output ONLY the extracted text itself. Do NOT add explanations, commentary, or outer markdown fences.
+    - Output ONLY the extracted text directly with no reasoning, explanations, commentary, or outer markdown fences.
     - Preserve original language, paragraph structure, code indentation, and punctuation accurately.
     - If the image contains a structured table, format it cleanly as a Markdown table.
     - If the image contains inline mathematical formulas, transcribe them cleanly in standard LaTeX.
@@ -350,7 +350,8 @@ enum VisionLLMOCRService {
             userPrompt: "Extract all visible text from this screenshot:",
             profile: profile,
             modelOverride: config.visionModelOverride,
-            maxTokens: 4096
+            maxTokens: 4096,
+            disableThinking: true
         )
         let cleaned = stripOuterFenceIfNeeded(raw)
         guard !cleaned.isEmpty else { throw VisionError.emptyResult }
@@ -360,7 +361,7 @@ enum VisionLLMOCRService {
         return VisionLLMOCROutcome(text: cleaned, providerName: label, elapsedMs: ms)
     }
 
-    /// 四协议通用多模态看图请求（兼容思考块过滤、自定义请求头与 Codex 仅流式 Responses 代理自动重试）
+    /// 四协议通用多模态看图请求（兼容思考块过滤、关闭思考降级记忆、自定义请求头与 Codex 仅流式 Responses 代理自动重试）
     static func callMultimodalVisionLLM(
         imageData: Data,
         mimeType: String = "image/png",
@@ -368,26 +369,49 @@ enum VisionLLMOCRService {
         userPrompt: String,
         profile: TranslationProviderProfile,
         modelOverride: String,
-        maxTokens: Int
+        maxTokens: Int,
+        disableThinking: Bool = false
     ) async throws -> String {
+        let resolvedModel = resolveVisionModelName(profile: profile, modelOverride: modelOverride)
+        let thinkKey = LLMTranslator.thinkingRejectionCache.key(profile: profile, model: resolvedModel)
+        let sendNoThink = disableThinking
+            && !LLMTranslator.thinkingRejectionCache.isRejected(thinkKey)
+            && !LLMProtocolHelpers.disableThinkingBodyPatch(kind: profile.kind, model: resolvedModel).isEmpty
         let req = try buildVisionRequest(
             imageData: imageData, mimeType: mimeType, systemPrompt: systemPrompt, userPrompt: userPrompt,
-            profile: profile, modelOverride: modelOverride, maxTokens: maxTokens, stream: false, includeStore: true
+            profile: profile, modelOverride: modelOverride, maxTokens: maxTokens,
+            stream: false, includeStore: true, disableThinking: sendNoThink
         )
         do {
             return try await performVisionRequest(req, kind: profile.kind)
-        } catch let VisionError.httpError(code, msg) where profile.kind == .openAIResponses
-            && code == 400 && (msg.lowercased().contains("stream") || msg.lowercased().contains("store")) {
-            let useStream = msg.lowercased().contains("stream")
+        } catch let VisionError.httpError(code, msg) where code == 400 || code == 422 {
+            let lower = msg.lowercased()
+            let dropThink = sendNoThink && LLMProtocolHelpers.isThinkingParamRejection(msg)
+            let useStream = profile.kind == .openAIResponses && lower.contains("stream")
+            let dropStore = profile.kind == .openAIResponses && lower.contains("store")
+            guard dropThink || useStream || dropStore else { throw VisionError.httpError(code, msg) }
+            if dropThink { LLMTranslator.thinkingRejectionCache.markRejected(thinkKey) }
             let retryReq = try buildVisionRequest(
                 imageData: imageData, mimeType: mimeType, systemPrompt: systemPrompt, userPrompt: userPrompt,
                 profile: profile, modelOverride: modelOverride, maxTokens: maxTokens,
-                stream: useStream, includeStore: !msg.lowercased().contains("store")
+                stream: useStream, includeStore: !dropStore, disableThinking: sendNoThink && !dropThink
             )
             if useStream {
                 return try await LLMTranslator.consumeSSEStream(request: retryReq, format: .openAIResponses, onChunk: nil)
             }
-            return try await performVisionRequest(retryReq, kind: .openAIResponses)
+            return try await performVisionRequest(retryReq, kind: profile.kind)
+        }
+    }
+
+    private static func resolveVisionModelName(profile: TranslationProviderProfile, modelOverride: String) -> String {
+        let custom = modelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = custom.isEmpty ? profile.model.trimmingCharacters(in: .whitespacesAndNewlines) : custom
+        if !raw.isEmpty { return raw }
+        switch profile.kind {
+        case .openAIResponses:     return "gpt-5-mini"
+        case .anthropicCompatible: return "claude-3-5-sonnet-latest"
+        case .geminiNative:        return "gemini-2.5-flash"
+        default:                   return "gpt-4o-mini"
         }
     }
 
@@ -409,20 +433,18 @@ enum VisionLLMOCRService {
     private static func buildVisionRequest(
         imageData: Data, mimeType: String, systemPrompt: String, userPrompt: String,
         profile: TranslationProviderProfile, modelOverride: String, maxTokens: Int,
-        stream: Bool, includeStore: Bool
+        stream: Bool, includeStore: Bool, disableThinking: Bool
     ) throws -> URLRequest {
         let b64 = imageData.base64EncodedString()
-        let customModel = modelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
-        let model = customModel.isEmpty ? profile.model.trimmingCharacters(in: .whitespacesAndNewlines) : customModel
+        let useModel = resolveVisionModelName(profile: profile, modelOverride: modelOverride)
         let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let url: URL?
         let authHeader: (String, String)?
         let extraHeader: (String, String)?
-        let body: [String: Any]
+        var body: [String: Any]
         switch profile.kind {
         case .openAICompatible:
-            let useModel = model.isEmpty ? "gpt-4o-mini" : model
             url = LLMProtocolHelpers.resolveOpenAIChatURL(profile.endpoint)
             authHeader = key.isEmpty ? nil : ("Authorization", "Bearer \(key)")
             extraHeader = nil
@@ -439,7 +461,6 @@ enum VisionLLMOCRService {
             if !LLMProtocolHelpers.modelRequiresDefaultTemperature(useModel) { b["temperature"] = 0.1 }
             body = b
         case .openAIResponses:
-            let useModel = model.isEmpty ? "gpt-5-mini" : model
             url = LLMProtocolHelpers.resolveOpenAIResponsesURL(profile.endpoint)
             authHeader = key.isEmpty ? nil : ("Authorization", "Bearer \(key)")
             extraHeader = nil
@@ -457,7 +478,7 @@ enum VisionLLMOCRService {
             authHeader = key.isEmpty ? nil : ("x-api-key", key)
             extraHeader = ("anthropic-version", "2023-06-01")
             body = [
-                "model": model.isEmpty ? "claude-3-5-sonnet-latest" : model,
+                "model": useModel,
                 "max_tokens": maxTokens, "system": systemPrompt,
                 "messages": [["role": "user", "content": [
                     ["type": "image", "source": ["type": "base64", "media_type": mimeType, "data": b64]],
@@ -465,7 +486,6 @@ enum VisionLLMOCRService {
                 ]]]
             ]
         case .geminiNative:
-            let useModel = model.isEmpty ? "gemini-2.5-flash" : model
             url = LLMProtocolHelpers.resolveGeminiGenerateURL(endpoint: profile.endpoint, model: useModel, stream: false)
             authHeader = key.isEmpty ? nil : ("x-goog-api-key", key)
             extraHeader = nil
@@ -478,6 +498,11 @@ enum VisionLLMOCRService {
             ]
         default:
             throw VisionError.missingProfile
+        }
+        if disableThinking {
+            for (k, v) in LLMProtocolHelpers.disableThinkingBodyPatch(kind: profile.kind, model: useModel) {
+                body[k] = v
+            }
         }
 
         guard let resolvedURL = url else { throw VisionError.invalidEndpoint(profile.endpoint) }

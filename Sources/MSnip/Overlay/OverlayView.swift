@@ -55,6 +55,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var onRecordingPrefsChanged: ((RecordingFormat, Bool) -> Void)?
     var onRecordingModeChanged: ((Bool) -> Void)?
     var onWatermarkConfigChanged: ((CaptureWatermarkConfig) -> Void)?
+    var onCornerRadiusChanged: ((CGFloat) -> Void)?
     var isRecordingMode: Bool { toolbar.isRecordingMode }
     var quickLaunchMode: OverlayQuickLaunchMode = .standard
     var canvasKeyMap: [CanvasAction: String] = CanvasAction.defaultMap
@@ -64,9 +65,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var translateAutoOpenDualPane: Bool = false
     var backdropAspectRatio: BackdropAspectRatio = .auto; var backdropWatermark: String = ""
     var watermarkConfig = CaptureWatermarkConfig()
-    var activeWatermarkStyle: CollageWatermarkStyle = .none {
-        didSet { sidePills.hasWatermark = (activeWatermarkStyle != .none || activeSideSlider == .watermark) }
-    }
+    var activeWatermarkStyle: CollageWatermarkStyle = .none
     var cachedSelectionIsDark: (rect: CGRect, isDark: Bool)?
     var magnifierLegendCache: (key: String, image: CGImage)?; var barcodeScanTask: Task<Void, Never>?
     var detectedBarcodes: [DetectedBarcode] = []
@@ -83,7 +82,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         onFinishTranslateWindow = nil; onFinishOpenBarcodeURL = nil; onOpenTranslationSettings = nil; onStartLongShot = nil
         onStartRecording = nil; onCancel = nil; onStyleChanged = nil; onCapsuleChanged = nil
         onPrefsChanged = nil; onRecordingPrefsChanged = nil; onRecordingModeChanged = nil
-        onWatermarkConfigChanged = nil; onAutoSnapToggled = nil
+        onWatermarkConfigChanged = nil; onCornerRadiusChanged = nil; onAutoSnapToggled = nil
     }
 
     func keyUpper(_ action: CanvasAction) -> String {
@@ -104,15 +103,22 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var activeSideSlider: OverlaySideSliderMode?
     var isSaveMenuVisible = false
     var saveFolderOptions: [QuickSaveFolder] = []
+    /// 记住的用户圆角比例（0–1），跨截图持久保存；仅在录屏模式临时归零，切回截图或换屏重选时自动恢复
+    var rememberedCornerRadiusRatio: CGFloat = 0
     var cornerRadiusRatio: CGFloat = 0 {
         didSet {
             toolbar.cornerRadiusPt = cornerRadiusPt
-            sidePills.hasCorner = (cornerRadiusRatio > 0.005 || activeSideSlider == .corner)
             if activeSideSlider == .corner { cornerSlider.ratio = cornerRadiusRatio }
             syncGPUChromeLayers()
-            if (oldValue > 0.005) != (cornerRadiusRatio > 0.005) { needsDisplay = true }
-            else if let sel = selection { setNeedsDisplay(selectionDirtyBounds(for: sel)) }
+            if let sel = selection { setNeedsDisplay(selectionDirtyBounds(for: sel)) }
         }
+    }
+
+    func setUserCornerRadius(_ raw: CGFloat) {
+        let clamped: CGFloat = (raw.isFinite && raw >= 0.005) ? min(1.0, raw) : 0
+        rememberedCornerRadiusRatio = clamped
+        cornerRadiusRatio = clamped
+        onCornerRadiusChanged?(clamped)
     }
     var cornerRadiusPt: CGFloat {
         guard let sel = selection ?? hoveredAutoRect, cornerRadiusRatio > 0.005 else { return 0 }
@@ -149,6 +155,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     var selection: CGRect? {
         didSet {
             if selection != oldValue {
+                doubleClickCopyGuard.noteSelectionChanged()
                 cachedInPlaceTranslate = nil
                 cachedSelectionIsDark = nil
                 detectedBarcodes = []
@@ -164,7 +171,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     }
     var doc = AnnotationDocument()
     var activeTool: ToolKind? {
-        didSet { toolbar.activeTool = activeTool; subbar.activeTool = activeTool; syncMagnifierView() }
+        didSet { doubleClickCopyGuard.reset(); toolbar.activeTool = activeTool; subbar.activeTool = activeTool; syncMagnifierView() }
     }
     var colorIndex: Int = 0 {
         didSet {
@@ -206,6 +213,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         }
     }
     var dragOp: DragOperation?
+    var doubleClickCopyGuard = OverlayDoubleClickCopyGuard()
     var spacePressed = false
 
     // 文本输入框状态
@@ -272,19 +280,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         ctx.clip(to: clip)
 
         let activeRadius = (cornerRadiusPt > 0.5) ? min(cornerRadiusPt, min(sel.width, sel.height) * 0.5) : 0
-        if activeRadius > 0.5 {
-            drawRoundedDimmedMask(ctx: ctx, clip: clip, highlightRect: sel, cornerRadius: activeRadius)
-        }
         drawLockedSelectionBody(ctx: ctx, clip: clip, sel: sel, activeRadius: activeRadius)
-    }
-
-    private func drawRoundedDimmedMask(ctx: CGContext, clip: CGRect, highlightRect hl: CGRect, cornerRadius: CGFloat) {
-        ctx.saveGState()
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.46).cgColor)
-        ctx.addRect(clip.insetBy(dx: -2, dy: -2))
-        ctx.addPath(CGPath(roundedRect: hl, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil))
-        ctx.fillPath(using: .evenOdd)
-        ctx.restoreGState()
     }
 
     private func drawLockedSelectionBody(ctx: CGContext, clip: CGRect, sel: CGRect, activeRadius: CGFloat) {
@@ -299,7 +295,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
                 skipIndex: editingExistingIndex, sampler: snapshot.sampler,
                 imageScale: snapshot.scaleFactor, clipRect: sel
             )
-            drawLiveWatermarkIfNeeded(in: ctx, sel: sel)
+            drawLiveWatermarkIfNeeded(in: ctx, sel: sel, cornerRadius: activeRadius)
             ctx.restoreGState()
         }
         drawSelectionChrome(ctx: ctx, sel: sel, cornerRadius: activeRadius)
@@ -375,10 +371,10 @@ extension OverlayView {
             ? min(cornerRadiusPt, min(selection!.width, selection!.height) * 0.5)
             : 0
         let highlightRect = selection ?? autoSnap.displayedRect ?? hoveredAutoRect
-        let showGPUDim = !hideAllForCaliper && activeRadius <= 0.5
+        let showGPUDim = !hideAllForCaliper
         let showSnapBorder = !hideAllForCaliper && (selection == nil) && (hoveredAutoRect != nil)
         let borderCol = (isRecordingMode ? MSnipUITheme.danger : MSnipUITheme.accent).withAlphaComponent(0.95).cgColor
-        dimSnapView.update(highlightRect: highlightRect, showDim: showGPUDim, showSnapBorder: showSnapBorder, borderColor: borderCol, scale: snapshot.scaleFactor)
+        dimSnapView.update(highlightRect: highlightRect, showDim: showGPUDim, cornerRadius: activeRadius, showSnapBorder: showSnapBorder, borderColor: borderCol, scale: snapshot.scaleFactor)
 
         let topMargin = max(8, snapshot.screen.safeAreaInsets.top + 4)
         if hideAllForCaliper {
@@ -462,6 +458,7 @@ extension OverlayView {
         toolbar.canRedo = doc.canRedo
         toolbar.nextStepNumber = doc.nextStepNumber()
         toolbar.textCapsule = style.textCapsule
+        toolbar.cornerRadiusPt = cornerRadiusPt
         toolbar.refreshState()
 
         let subbarTool = selectedObjectIndex.flatMap { doc.objects.indices.contains($0) ? doc.objects[$0].sourceTool : nil } ?? activeTool
@@ -471,9 +468,6 @@ extension OverlayView {
         subbar.customColor = customPickedColor
         subbar.eyedropperActive = eyedropperActive
         subbar.textCapsule = style.textCapsule
-
-        sidePills.hasCorner = (cornerRadiusRatio > 0.005 || activeSideSlider == .corner)
-        sidePills.hasWatermark = (activeWatermarkStyle != .none || activeSideSlider == .watermark)
 
         guard let sel = selection, sel.width >= 6, sel.height >= 6 else {
             toolbar.isHidden = true
@@ -589,7 +583,7 @@ extension OverlayView {
         deactivateInPlaceTranslate()
         stopSnapGlide()
         activeSideSlider = nil
-        cornerRadiusRatio = 0
+        cornerRadiusRatio = isRecordingMode ? 0 : rememberedCornerRadiusRatio
         activeWatermarkStyle = .none
         detectedBarcodes = []
         dismissedBarcodeIndices.removeAll()
@@ -600,6 +594,7 @@ extension OverlayView {
         isSaveMenuVisible = false
         saveMenu.isHidden = true
         caliperActive = false
+        doubleClickCopyGuard.reset()
         selection = nil
         lastMousePoint = nil
         syncMagnifierView()

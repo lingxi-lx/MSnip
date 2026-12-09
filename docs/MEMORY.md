@@ -52,7 +52,7 @@ A freshly launched process captured and copied 6 times, with no other windows op
 | After captures 2–6 | 22–23 MB |
 | 3 minutes idle after the last capture | 23 MB |
 
-After each capture, a helper process scans for QR codes in the background. It uses 15 MB when done and exits after 25 seconds of idle time; it is not counted above. `leaks` reported 0 after this run.
+After each capture, a helper process scans for QR codes in the background. It uses 15 MB when done and exits on its own after idling; it is not counted above. `leaks` reported 0 after this run.
 
 ## 3. Each feature
 
@@ -89,7 +89,7 @@ Offline OCR, QR detection, and redaction run in a separate helper process (`--vi
 | After recognition finishes | 15–31 MB |
 | After a QR-only scan | ~15 MB |
 
-The helper exits after 25 seconds of idle time and returns all of its memory to macOS.
+The helper exits after 60 seconds of idle time and returns all of its memory to macOS. The build measured here used 25 seconds; v1.2.6 raised it to 60 so back-to-back OCR does not restart the helper each time.
 
 ## 5. Leaks and cleanup
 

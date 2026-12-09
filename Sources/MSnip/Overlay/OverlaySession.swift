@@ -42,6 +42,7 @@ final class OverlaySession {
     var onPrefsUpdated: ((ColorCopyFormat, Bool) -> Void)?
     var onRecordingPrefsUpdated: ((RecordingFormat, Bool) -> Void)?
     var onWatermarkConfigUpdated: ((CaptureWatermarkConfig) -> Void)?
+    var onCornerRadiusUpdated: ((CGFloat) -> Void)?
     var onQuickSaveInPlace: ((CGImage, CGFloat) -> Void)?
     var onComplete: ((Outcome) -> Void)?
 
@@ -73,7 +74,8 @@ final class OverlaySession {
         translateAutoOpenDualPane: Bool = false,
         backdropAspectRatio: BackdropAspectRatio = .auto,
         backdropWatermark: String = "",
-        captureWatermark: CaptureWatermarkConfig = CaptureWatermarkConfig()
+        captureWatermark: CaptureWatermarkConfig = CaptureWatermarkConfig(),
+        captureCornerRadiusRatio: CGFloat = 0
     ) {
         let mouse = NSEvent.mouseLocation
         let actOpts: ProcessInfo.ActivityOptions = [.userInteractive, .latencyCritical]
@@ -109,11 +111,22 @@ final class OverlaySession {
             view.backdropAspectRatio = backdropAspectRatio
             view.backdropWatermark = backdropWatermark
             view.watermarkConfig = captureWatermark
+            let clampedCorner: CGFloat = (captureCornerRadiusRatio.isFinite && captureCornerRadiusRatio >= 0.005) ? min(1.0, captureCornerRadiusRatio) : 0
+            view.rememberedCornerRadiusRatio = clampedCorner
+            if launchMode != .quickRecord { view.cornerRadiusRatio = clampedCorner }
             view.onWatermarkConfigChanged = { [weak self, weak view] wm in
                 guard let self, let view else { return }
                 self.onWatermarkConfigUpdated?(wm)
                 for sibling in self.views where sibling !== view {
                     sibling.watermarkConfig = wm
+                }
+            }
+            view.onCornerRadiusChanged = { [weak self, weak view] ratio in
+                guard let self, let view else { return }
+                self.onCornerRadiusUpdated?(ratio)
+                for sibling in self.views where sibling !== view {
+                    sibling.rememberedCornerRadiusRatio = ratio
+                    if !sibling.isRecordingMode { sibling.cornerRadiusRatio = ratio }
                 }
             }
             if launchMode == .quickRecord { view.setRecordingMode(true, notifySiblings: false) }
@@ -303,6 +316,7 @@ final class OverlaySession {
             v.detectedBarcodes.removeAll()
             v.hideAllQRBanners(clearItems: true)
             v.watermarkPanel.endTextEditingIfNeeded()
+            v.cornerSlider.endTextEditingIfNeeded()
             v.deactivateInPlaceTranslate()
             v.magnifierLegendCache = nil; v.clearSessionCallbacks()
         }

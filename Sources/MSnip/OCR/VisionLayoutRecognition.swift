@@ -3,19 +3,21 @@ import MSnipCore
 import Vision
 
 extension VisionTextExtractor {
-    /// 只扫描结构明确、主识别漏掉的格。按整张请求限制 Vision 次数（超长图分段后也共用此预算）。
+    /// 只扫描结构明确、主识别漏掉的格。按整张请求限制 Vision 次数与墙钟时间预算（防复杂表格把单次识字拖成多秒卡顿）。
     static func recoveringTableCells(in image: CGImage, observations: [OCRLineObservation]) -> [OCRLineObservation] {
         let size = CGSize(width: image.width, height: image.height)
         guard let layout = OCRTableLayout(observations: observations, imageSize: size), !layout.missingCellRects.isEmpty else { return observations }
         let sampler = PixelSampler(cgImage: image)
+        let deadline = ProcessInfo.processInfo.systemUptime + 3.5
         var result = observations, attempts = 0
         for rect in layout.missingCellRects {
+            if ProcessInfo.processInfo.systemUptime >= deadline { break }
             guard OCRTableLayout.containsInk(in: rect, sampler: sampler), let cell = image.cropping(to: rect) else { continue }
             if attempts >= 8 { break }
             attempts += 1
             autoreleasepool {
                 let prepared = OCRImagePreprocessor.prepare(cell)
-                let req = makeAccurateTextRequest(exactCodeMode: true)
+                let req = makeAccurateTextRequest(exactCodeMode: true, imageHeight: prepared.cgImage.height)
                 try? VNImageRequestHandler(cgImage: prepared.cgImage).perform([req])
                 guard let items = req.results, items.count == 1, let item = items.first,
                       let best = item.topCandidates(1).first, best.confidence >= 0.5 else { return }

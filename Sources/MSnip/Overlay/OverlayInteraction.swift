@@ -97,7 +97,7 @@ extension OverlayView {
                 hoveredAnnotationHandle = ah
                 hoveredObjectIndex = nil
                 applyCursor(.forAnnotationHandle(ah))
-            } else if let sh = Geometry.hitHandle(at: p, in: sel) {
+            } else if let sh = Geometry.hitHandle(at: p, in: sel, cornerRadius: cornerRadiusPt) {
                 hoveredAnnotationHandle = nil
                 hoveredObjectIndex = nil
                 applyCursor(.forSelectionHandle(sh))
@@ -141,18 +141,22 @@ extension OverlayView {
         lastMousePoint = p
 
         if isSaveMenuVisible {
+            doubleClickCopyGuard.reset()
             isSaveMenuVisible = false
             updateToolbarLayout()
             return
         }
         if isEditingText {
+            doubleClickCopyGuard.reset()
             commitTextEditing()
             return
         }
         watermarkPanel.endTextEditingIfNeeded()
+        cornerSlider.endTextEditingIfNeeded()
 
         // 吸管模式或已锁定选区按住 ⌥ 单击：吸取屏幕任意像素作为标注颜色
         if eyedropperActive || (selection != nil && event.modifierFlags.contains(.option)) {
+            doubleClickCopyGuard.reset()
             if let sample = samplePixelAtCursor() {
                 customPickedColor = sample.color
                 eyedropperActive = false
@@ -164,35 +168,18 @@ extension OverlayView {
             return
         }
 
-        // 双击正式选区内部：录屏模式下直接开始倒计时录屏；双击文字重编辑；落在已有标注或控制柄上绝不误退出；仅双击空白处一键复制退出
-        if event.clickCount == 2, let sel = selection, sel.contains(p) {
-            if isRecordingMode {
-                confirmBeginRegionRecording()
-                return
-            }
-            if let hitIdx = doc.hitIndex(at: p), case .text = doc.objects[hitIdx].payload {
-                beginTextEditing(at: p, existingIndex: hitIdx)
-                return
-            }
-            let onSelectedHandle = selectedObjectIndex.flatMap { idx in
-                doc.objects.indices.contains(idx) ? doc.objects[idx].hitEditableHandle(at: p, radius: 10.0) : nil
-            } != nil
-            let onAnnotation = doc.hitMoveIndex(
-                at: p,
-                selectedIndex: selectedObjectIndex,
-                activeTool: activeTool,
-                commandHeld: event.modifierFlags.contains(.command),
-                tolerance: 7.0
-            ) != nil
-            if !onSelectedHandle && !onAnnotation && activeTool != .text && activeTool != .step && activeTool != .eraser {
-                exportAndFinish(mode: .copy)
-                return
-            }
+        // 双击已有文字标注直接重编辑（非破坏性）；空白处双击复制延后至 mouseUp 由 doubleClickCopyGuard 校验，避免远程控制/触控板双击拖拽或刚选完区误关面板
+        if event.clickCount == 2, !isRecordingMode, let sel = selection, sel.contains(p),
+           let hitIdx = doc.hitIndex(at: p), case .text = doc.objects[hitIdx].payload {
+            doubleClickCopyGuard.reset()
+            beginTextEditing(at: p, existingIndex: hitIdx)
+            return
         }
 
         if selection != nil { onSelectionActivated?(self) }
 
         guard let sel = selection else {
+            doubleClickCopyGuard.reset()
             selectedObjectIndex = nil
             var snapTarget = confirmedClickTarget(at: p)
             if caliperActive, let m = caliperView.measurement {
@@ -209,6 +196,7 @@ extension OverlayView {
         if !isRecordingMode, !toolbar.inPlaceTranslateActive,
            let selIdx = selectedObjectIndex, doc.objects.indices.contains(selIdx),
            let handle = doc.objects[selIdx].hitEditableHandle(at: p, radius: 10.0) {
+            doubleClickCopyGuard.reset()
             hoveredObjectIndex = nil
             hoveredAnnotationHandle = handle
             doc.beginTransaction()
@@ -217,7 +205,8 @@ extension OverlayView {
             return
         }
 
-        if let handle = Geometry.hitHandle(at: p, in: sel) {
+        if let handle = Geometry.hitHandle(at: p, in: sel, cornerRadius: cornerRadiusPt) {
+            doubleClickCopyGuard.reset()
             deactivateInPlaceTranslate()
             selectedObjectIndex = nil
             hoveredObjectIndex = nil
@@ -227,10 +216,12 @@ extension OverlayView {
         }
 
         if toolbar.inPlaceTranslateActive && sel.contains(p) {
+            doubleClickCopyGuard.reset()
             return
         }
 
         if spacePressed && sel.contains(p) {
+            doubleClickCopyGuard.reset()
             dragOp = .movingSelection(initialRect: sel, mouseStart: p); return
         }
         if !isRecordingMode, sel.contains(p),
@@ -241,6 +232,7 @@ extension OverlayView {
                commandHeld: event.modifierFlags.contains(.command),
                tolerance: 7.0
            ) {
+            doubleClickCopyGuard.reset()
             hoveredObjectIndex = nil
             hoveredAnnotationHandle = nil
             selectedObjectIndex = hitIdx
@@ -253,19 +245,34 @@ extension OverlayView {
         if sel.contains(p) {
             selectedObjectIndex = nil
             if let tool = activeTool {
-                if tool == .text { beginTextEditing(at: p) }
-                else if tool == .eraser { beginEraserDrag(at: p) }
+                if tool == .text { doubleClickCopyGuard.reset(); beginTextEditing(at: p) }
+                else if tool == .eraser { doubleClickCopyGuard.reset(); beginEraserDrag(at: p) }
                 else {
+                    if tool == .step {
+                        doubleClickCopyGuard.reset()
+                    } else {
+                        doubleClickCopyGuard.noteBlankInteriorMouseDown(
+                            at: p, selection: sel, now: ProcessInfo.processInfo.systemUptime,
+                            doubleClickInterval: NSEvent.doubleClickInterval
+                        )
+                    }
                     dragOp = .drawingAnnotation(tool: tool, start: p)
                     draftAnnotation = makeDraft(tool: tool, from: p, to: p, shift: false)
                 }
             } else {
+                doubleClickCopyGuard.noteBlankInteriorMouseDown(
+                    at: p, selection: sel, now: ProcessInfo.processInfo.systemUptime,
+                    doubleClickInterval: NSEvent.doubleClickInterval
+                )
                 dragOp = .movingSelection(initialRect: sel, mouseStart: p)
             }
         } else if activeTool == nil, (doc.isEmpty || isRecordingMode) {
+            doubleClickCopyGuard.reset()
             selection = nil
             updateAutoSnap(at: p)
             dragOp = .pendingSnapOrCreate(anchor: p, snapRect: confirmedClickTarget(at: p))
+        } else {
+            doubleClickCopyGuard.reset()
         }
     }
 
@@ -274,6 +281,7 @@ extension OverlayView {
         let prevPt = lastMousePoint ?? convert(event.locationInWindow, from: nil)
         let p = convert(event.locationInWindow, from: nil)
         lastMousePoint = p
+        doubleClickCopyGuard.noteDragged(to: p)
         shiftTapCandidate = false
         let shift = event.modifierFlags.contains(.shift)
 
@@ -295,6 +303,7 @@ extension OverlayView {
             selection = Geometry.normalizedRect(from: anchor, to: end).intersection(bounds)
 
         case .movingSelection(let initial, let start):
+            if hypot(p.x - start.x, p.y - start.y) < 1.5, selection == initial { return }
             let moved = initial.offsetBy(dx: p.x - start.x, dy: p.y - start.y)
             let clamped = Geometry.clampRect(moved, within: bounds)
             let actualDx = clamped.minX - (selection?.minX ?? initial.minX)
@@ -405,18 +414,32 @@ extension OverlayView {
             if let sel = selection, (sel.width < 6 || sel.height < 6) {
                 selection = nil; updateAutoSnap(at: convert(event.locationInWindow, from: nil), immediate: true)
             } else if let sel = selection { updateToolbarLayout(); triggerQuickLaunchIfNeeded(); scheduleSilentBarcodeScan(for: sel) }
-        case .movingSelection, .resizingSelection:
+        case .movingSelection:
+            let end = convert(event.locationInWindow, from: nil)
+            if doubleClickCopyGuard.shouldFinishOnMouseUp(at: end, selection: selection, now: ProcessInfo.processInfo.systemUptime) {
+                if isRecordingMode { confirmBeginRegionRecording() } else { exportAndFinish(mode: .copy) }
+                return
+            }
+            updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
+        case .resizingSelection:
+            doubleClickCopyGuard.reset()
             updateToolbarLayout(); syncMagnifierView(); if let sel = selection { scheduleSilentBarcodeScan(for: sel) }
         case .drawingAnnotation(let tool, let start):
             let end = convert(event.locationInWindow, from: nil)
             if let draft = draftAnnotation, !draft.isTrivial {
+                doubleClickCopyGuard.reset()
                 doc.append(draft)
                 if tool != .pen && tool != .highlighter {
                     selectedObjectIndex = doc.objects.count - 1
                 }
                 updateToolbarLayout()
             } else if hypot(end.x - start.x, end.y - start.y) < 3.5, let hitIdx = doc.hitIndex(at: end, tolerance: 7.0) {
+                doubleClickCopyGuard.reset()
                 selectedObjectIndex = hitIdx
+            } else if doubleClickCopyGuard.shouldFinishOnMouseUp(at: end, selection: selection, now: ProcessInfo.processInfo.systemUptime) {
+                draftAnnotation = nil
+                exportAndFinish(mode: .copy)
+                return
             }
             draftAnnotation = nil
             processLiveHoverPoint(end)

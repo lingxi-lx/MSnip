@@ -66,13 +66,19 @@ private final class PinResizeChromeView: NSView {
     var isInteractive: Bool = true {
         didSet { guard oldValue != isInteractive else { return }; updateTrackingAreas(); window?.invalidateCursorRects(for: self) }
     }
+    var cornerRadiusRatio: CGFloat = 0 {
+        didSet {
+            guard abs(oldValue - cornerRadiusRatio) > 0.001 else { return }
+            updateTrackingAreas(); window?.invalidateCursorRects(for: self); needsDisplay = true
+        }
+    }
     var hoveredEdge: PinResizeEdge? { didSet { if oldValue != hoveredEdge { needsDisplay = true } } }
     var activeResizeBadge: String? { didSet { if oldValue != activeResizeBadge { needsDisplay = true } } }
     var onBorderHoverChanged: ((PinResizeEdge?) -> Void)?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard isInteractive else { return nil }
-        return PinResizeEdge.hitTest(point: convert(point, from: superview), in: imageBounds, outerSlop: outerReach) != nil ? self : nil
+        return PinResizeEdge.hitTest(point: convert(point, from: superview), in: imageBounds, outerSlop: outerReach, cornerRadiusRatio: cornerRadiusRatio) != nil ? self : nil
     }
     override func menu(for event: NSEvent) -> NSMenu? { superview?.menu ?? (superview as? PinGlowContainerView)?.contentHost.menu }
     override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); window?.invalidateCursorRects(for: self) }
@@ -80,7 +86,12 @@ private final class PinResizeChromeView: NSView {
     override func resetCursorRects() {
         discardCursorRects()
         guard isInteractive else { return }
-        for (edge, rect) in borderZones() where !rect.isEmpty { addCursorRect(rect, cursor: PinResizeCursorFactory.cursor(for: edge)) }
+        let r = effectiveCornerRadius
+        for (edge, rect) in borderZones() where !rect.isEmpty {
+            // 大圆角贴图四角跟踪盒较宽，避免用矩形 CursorRect 覆盖文字区，改为由 cursorUpdate / mouseMoved 精确沿弧线切换光标
+            if r > 14, (edge == .topLeft || edge == .topRight || edge == .bottomLeft || edge == .bottomRight) { continue }
+            addCursorRect(rect, cursor: PinResizeCursorFactory.cursor(for: edge))
+        }
     }
 
     override func updateTrackingAreas() {
@@ -95,7 +106,8 @@ private final class PinResizeChromeView: NSView {
     override func cursorUpdate(with event: NSEvent) {
         guard isInteractive else { super.cursorUpdate(with: event); return }
         let local = convert(event.locationInWindow, from: nil)
-        if let edge = PinResizeEdge.hitTest(point: local, in: imageBounds, outerSlop: outerReach) ?? (event.trackingArea?.userInfo?["edge"] as? PinResizeEdge) {
+        let fallback = effectiveCornerRadius > 2 ? nil : (event.trackingArea?.userInfo?["edge"] as? PinResizeEdge)
+        if let edge = PinResizeEdge.hitTest(point: local, in: imageBounds, outerSlop: outerReach, cornerRadiusRatio: cornerRadiusRatio) ?? fallback {
             PinResizeCursorFactory.cursor(for: edge).set()
         } else { super.cursorUpdate(with: event) }
     }
@@ -103,30 +115,42 @@ private final class PinResizeChromeView: NSView {
     override func mouseEntered(with event: NSEvent) {
         guard isInteractive else { return }
         let local = convert(event.locationInWindow, from: nil)
-        guard let edge = PinResizeEdge.hitTest(point: local, in: imageBounds, outerSlop: outerReach) ?? (event.trackingArea?.userInfo?["edge"] as? PinResizeEdge) else { return }
+        let fallback = effectiveCornerRadius > 2 ? nil : (event.trackingArea?.userInfo?["edge"] as? PinResizeEdge)
+        guard let edge = PinResizeEdge.hitTest(point: local, in: imageBounds, outerSlop: outerReach, cornerRadiusRatio: cornerRadiusRatio) ?? fallback else { return }
         hoveredEdge = edge; onBorderHoverChanged?(edge); PinResizeCursorFactory.cursor(for: edge).set()
     }
 
     override func mouseMoved(with event: NSEvent) {
         guard isInteractive else { return }
-        let edge = PinResizeEdge.hitTest(point: convert(event.locationInWindow, from: nil), in: imageBounds, outerSlop: outerReach)
-        if hoveredEdge != edge { hoveredEdge = edge; onBorderHoverChanged?(edge) }
+        let edge = PinResizeEdge.hitTest(point: convert(event.locationInWindow, from: nil), in: imageBounds, outerSlop: outerReach, cornerRadiusRatio: cornerRadiusRatio)
+        let changed = hoveredEdge != edge
+        if changed { hoveredEdge = edge; onBorderHoverChanged?(edge) }
         if let edge { PinResizeCursorFactory.cursor(for: edge).set() }
+        // 离开弧线时只复位一次箭头：大圆角的角区跟踪盒会盖住大半画面，每次移动都强设箭头会和实况文本的 I 形光标来回抢
+        else if changed { NSCursor.arrow.set() }
     }
 
     override func mouseExited(with event: NSEvent) {
         guard let exited = event.trackingArea?.userInfo?["edge"] as? PinResizeEdge, hoveredEdge == exited else { return }
-        let next = isInteractive ? PinResizeEdge.hitTest(point: convert(event.locationInWindow, from: nil), in: imageBounds, outerSlop: outerReach) : nil
+        let next = isInteractive ? PinResizeEdge.hitTest(point: convert(event.locationInWindow, from: nil), in: imageBounds, outerSlop: outerReach, cornerRadiusRatio: cornerRadiusRatio) : nil
         hoveredEdge = next; onBorderHoverChanged?(next)
         if let next { PinResizeCursorFactory.cursor(for: next).set() } else { NSCursor.arrow.set() }
+    }
+
+    private var effectiveCornerRadius: CGFloat {
+        let img = imageBounds
+        guard cornerRadiusRatio > 0.005, img.width >= 32, img.height >= 32 else { return 0 }
+        return min(img.width, img.height) * 0.5 * min(1.0, cornerRadiusRatio)
     }
 
     private func borderZones() -> [(PinResizeEdge, NSRect)] {
         let img = imageBounds
         guard img.width >= 32, img.height >= 32 else { return [] }
         let minDim = min(img.width, img.height)
-        let c = min(14, max(6, minDim * 0.28)) + outerReach
+        let r = effectiveCornerRadius
+        let baseC = min(14, max(6, minDim * 0.28)) + outerReach
         let e = min(7, max(4, minDim * 0.18)) + outerReach
+        let c = r > 2 ? min(minDim * 0.5 + outerReach, max(baseC, ceil(r) + outerReach)) : baseC
         let w = bounds.width, h = bounds.height
         return [
             (.topLeft,     NSRect(x: 0, y: h - c, width: c, height: c)),
@@ -165,28 +189,58 @@ private final class PinResizeChromeView: NSView {
     private func drawEdgeIndicator(_ edge: PinResizeEdge, in ctx: CGContext) {
         let img = imageBounds, inset: CGFloat = 1.5
         let arm: CGFloat = min(10.0, max(5.0, min(img.width, img.height) * 0.16))
+        let r = effectiveCornerRadius
         let p = CGMutablePath()
+        func addCornerArc(center: CGPoint, midAngle: CGFloat) {
+            let arcR = max(2.0, r - inset)
+            let halfSpan = min(0.55, max(0.16, arm / arcR))
+            p.addArc(center: center, radius: arcR, startAngle: midAngle - halfSpan, endAngle: midAngle + halfSpan, clockwise: false)
+        }
         switch edge {
         case .topLeft:
-            let pt = CGPoint(x: img.minX + inset, y: img.maxY - inset)
-            p.move(to: CGPoint(x: pt.x + arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y - arm))
+            if r > 2.0 { addCornerArc(center: CGPoint(x: img.minX + r, y: img.maxY - r), midAngle: 0.75 * .pi) }
+            else {
+                let pt = CGPoint(x: img.minX + inset, y: img.maxY - inset)
+                p.move(to: CGPoint(x: pt.x + arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y - arm))
+            }
         case .topRight:
-            let pt = CGPoint(x: img.maxX - inset, y: img.maxY - inset)
-            p.move(to: CGPoint(x: pt.x - arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y - arm))
+            if r > 2.0 { addCornerArc(center: CGPoint(x: img.maxX - r, y: img.maxY - r), midAngle: 0.25 * .pi) }
+            else {
+                let pt = CGPoint(x: img.maxX - inset, y: img.maxY - inset)
+                p.move(to: CGPoint(x: pt.x - arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y - arm))
+            }
         case .bottomLeft:
-            let pt = CGPoint(x: img.minX + inset, y: img.minY + inset)
-            p.move(to: CGPoint(x: pt.x + arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y + arm))
+            if r > 2.0 { addCornerArc(center: CGPoint(x: img.minX + r, y: img.minY + r), midAngle: 1.25 * .pi) }
+            else {
+                let pt = CGPoint(x: img.minX + inset, y: img.minY + inset)
+                p.move(to: CGPoint(x: pt.x + arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y + arm))
+            }
         case .bottomRight:
-            let pt = CGPoint(x: img.maxX - inset, y: img.minY + inset)
-            p.move(to: CGPoint(x: pt.x - arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y + arm))
+            if r > 2.0 { addCornerArc(center: CGPoint(x: img.maxX - r, y: img.minY + r), midAngle: 1.75 * .pi) }
+            else {
+                let pt = CGPoint(x: img.maxX - inset, y: img.minY + inset)
+                p.move(to: CGPoint(x: pt.x - arm, y: pt.y)); p.addLine(to: pt); p.addLine(to: CGPoint(x: pt.x, y: pt.y + arm))
+            }
         case .top, .bottom:
-            let half = min(18.0, max(8.0, img.width * 0.12))
-            let y = (edge == .top) ? (img.maxY - inset) : (img.minY + inset)
-            p.move(to: CGPoint(x: img.midX - half, y: y)); p.addLine(to: CGPoint(x: img.midX + half, y: y))
+            let straightSpan = img.width - r * 2
+            if r > 2.0 && straightSpan < 12.0 {
+                let cy = (edge == .top) ? (img.maxY - r) : (img.minY + r)
+                addCornerArc(center: CGPoint(x: img.midX, y: cy), midAngle: (edge == .top) ? (0.5 * .pi) : (1.5 * .pi))
+            } else {
+                let half = min(18.0, max(6.0, min(img.width * 0.12, max(6.0, straightSpan * 0.42))))
+                let y = (edge == .top) ? (img.maxY - inset) : (img.minY + inset)
+                p.move(to: CGPoint(x: img.midX - half, y: y)); p.addLine(to: CGPoint(x: img.midX + half, y: y))
+            }
         case .left, .right:
-            let half = min(18.0, max(8.0, img.height * 0.12))
-            let x = (edge == .right) ? (img.maxX - inset) : (img.minX + inset)
-            p.move(to: CGPoint(x: x, y: img.midY - half)); p.addLine(to: CGPoint(x: x, y: img.midY + half))
+            let straightSpan = img.height - r * 2
+            if r > 2.0 && straightSpan < 12.0 {
+                let cx = (edge == .right) ? (img.maxX - r) : (img.minX + r)
+                addCornerArc(center: CGPoint(x: cx, y: img.midY), midAngle: (edge == .right) ? 0.0 : .pi)
+            } else {
+                let half = min(18.0, max(6.0, min(img.height * 0.12, max(6.0, straightSpan * 0.42))))
+                let x = (edge == .right) ? (img.maxX - inset) : (img.minX + inset)
+                p.move(to: CGPoint(x: x, y: img.midY - half)); p.addLine(to: CGPoint(x: x, y: img.midY + half))
+            }
         }
         ctx.setLineCap(.round); ctx.setLineJoin(.round)
         ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor); ctx.setLineWidth(3.8); ctx.addPath(p); ctx.strokePath()
@@ -203,6 +257,7 @@ extension PinWindow {
         let reach = PinGlowContainerView.outerResizeReach
         let chrome = PinResizeChromeView(frame: pinContentView.frame.insetBy(dx: -reach, dy: -reach))
         chrome.autoresizingMask = [.width, .height]
+        chrome.cornerRadiusRatio = glowContainer.cornerRadiusRatio
         chrome.onBorderHoverChanged = { [weak self] edge in
             self?.resizeState.hoveredEdge = edge
             if edge != nil { self?.updatePinHover(true) }
@@ -212,6 +267,10 @@ extension PinWindow {
         pinContentView.onMouseMoved = { [weak self] pt in _ = self?.handleResizeHover(contentPoint: pt) }
         pinContentView.onVisualStateChanged = { [weak self] in self?.syncGlowState(); self?.syncResizeChromeVisibility() }
         syncResizeChromeVisibility()
+    }
+
+    func syncResizeChromeCornerRadius(_ ratio: CGFloat) {
+        resizeState.chromeView?.cornerRadiusRatio = ratio
     }
 
     func syncResizeChromeVisibility() {
@@ -224,7 +283,7 @@ extension PinWindow {
     func handleResizeHover(contentPoint: NSPoint) -> Bool {
         guard !isClickThrough, editorCanvas == nil, cropOverlay == nil else { return false }
         if let active = resizeState.activeEdge { PinResizeCursorFactory.cursor(for: active).set(); return true }
-        let edge = PinResizeEdge.hitTest(point: contentPoint, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach)
+        let edge = PinResizeEdge.hitTest(point: contentPoint, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach, cornerRadiusRatio: glowContainer.cornerRadiusRatio)
         let prev = resizeState.hoveredEdge
         resizeState.hoveredEdge = edge; resizeState.chromeView?.hoveredEdge = edge
         if let edge { PinResizeCursorFactory.cursor(for: edge).set(); return true }
@@ -516,6 +575,7 @@ extension PinWindow {
 
         baseCGImage = cropped
         currentCGImage = cropped
+        syncGlowCornerRadius()
         activeBaseSampler = nil
         annotationDoc = AnnotationDocument()
         let nextBase = NSSize(width: max(8, CGFloat(cropped.width) / imageScale), height: max(8, CGFloat(cropped.height) / imageScale))

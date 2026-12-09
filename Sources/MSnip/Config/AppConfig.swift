@@ -37,6 +37,7 @@ struct AppConfig: Codable {
     var backdropAspectRatio: BackdropAspectRatio = .auto
     var backdropWatermark: String = ""
     var captureWatermark: CaptureWatermarkConfig = CaptureWatermarkConfig()
+    var captureCornerRadiusRatio: CGFloat = 0
     var pinGlowStrength: CGFloat = 0.45
     var topShelfHoverEnabled: Bool = true
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
@@ -54,7 +55,7 @@ struct AppConfig: Codable {
         case ocrAutoOpenDualPane, ocrPresentation, ocrPresentationRevision, ocrAutoPolicy, translateAutoOpenDualPane
         case selectionBubbleEnabled, textTranslateShowDictionary
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
-        case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark, captureWatermark
+        case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark, captureWatermark, captureCornerRadiusRatio
         case pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
         case showQuickAccessOverlay, quickAccessMode, toastDurationSeconds, captureHistoryLimit, collageOptions
     }
@@ -113,6 +114,8 @@ struct AppConfig: Codable {
         backdropWatermark = value(String.self, .backdropWatermark) ?? ""
         let rawGlow = value(CGFloat.self, .pinGlowStrength) ?? 0.45
         pinGlowStrength = min(1.0, max(0.0, rawGlow))
+        let rawCorner = value(CGFloat.self, .captureCornerRadiusRatio) ?? 0
+        captureCornerRadiusRatio = (rawCorner.isFinite && rawCorner >= 0.005) ? min(1.0, rawCorner) : 0
         let legacyShelfHover = value(Bool.self, .topShelfHoverEnabled) ?? true
         topShelfTriggerMode = value(TopShelfTriggerMode.self, .topShelfTriggerMode)
             ?? (legacyShelfHover ? .topEdgeHover : .manualOnly)
@@ -166,6 +169,7 @@ struct AppConfig: Codable {
         try c.encode(backdropAspectRatio, forKey: .backdropAspectRatio)
         try c.encode(backdropWatermark, forKey: .backdropWatermark)
         try c.encode(captureWatermark, forKey: .captureWatermark)
+        try c.encode((captureCornerRadiusRatio.isFinite && captureCornerRadiusRatio >= 0.005) ? min(1.0, captureCornerRadiusRatio) : 0, forKey: .captureCornerRadiusRatio)
         try c.encode(min(1.0, max(0.0, pinGlowStrength)), forKey: .pinGlowStrength)
         try c.encode(topShelfTriggerMode != .manualOnly, forKey: .topShelfHoverEnabled)
         try c.encode(topShelfTriggerMode, forKey: .topShelfTriggerMode)

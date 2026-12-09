@@ -15,9 +15,9 @@ func testCaptureWatermarkAndQR() {
     let withDate = CaptureWatermarkConfig(preferredStyle: .tiled, text: "", opacity: 1.8, sizeScale: 9.0, includeDate: true)
     check(abs(withDate.opacity - 1.0) < 0.001, "过高透明度应钳位至 1.0")
     check(abs(withDate.sizeScale - CaptureWatermarkConfig.maxSizeScale) < 0.001, "过大缩放比例应钳位至 maxSizeScale")
-    check(withDate.resolvedText(now: fixedDate) == "MSnip · 2026-12-07", "空文案开启附加日期应拼出 MSnip · yyyy-MM-dd")
+    check(withDate.resolvedText(now: fixedDate) == "MSnip · 2026.12.07", "空文案开启附加日期应拼出 MSnip · yyyy.MM.dd")
     let customDate = CaptureWatermarkConfig(preferredStyle: .corner, text: "内部文档", opacity: 0.65, sizeScale: 1.4, includeDate: true)
-    check(customDate.resolvedText(now: fixedDate) == "内部文档 · 2026-12-07", "自定义文案附加日期格式应正确")
+    check(customDate.resolvedText(now: fixedDate) == "内部文档 · 2026.12.07", "自定义文案附加日期格式应正确")
 
     // 1–100 档位与倍率映射：逐档严格递增、全量往返无误差、40 档对应 1.0×，1→100 总比值 ≥ 15×
     check(CaptureWatermarkConfig.sizeLevel(forScale: CaptureWatermarkConfig.defaultSizeScale) == CaptureWatermarkConfig.defaultSizeLevel,
@@ -103,6 +103,78 @@ func testCaptureWatermarkAndQR() {
     check(cornerBytes != plainBytes, "角标水印导出后应真实写入像素")
     check(tiledBytes != plainBytes && tiledBytes != cornerBytes, "平铺水印导出后应与无水印及角标版本不同")
     check(tiledLargeBytes != tiledBytes, "1 档与 100 档水印渲染尺寸应产生明显视觉差异")
+
+    // 2.5) 水印尺寸自适应：小图清晰、宽窄长图不塌缩、大图克制、扁图 100 档不溢高、平铺中心必有墨迹
+    let smallRect = CGRect(x: 0, y: 0, width: 220, height: 140)
+    let wideCodeRect = CGRect(x: 0, y: 0, width: 1000, height: 240)
+    let tallBarRect = CGRect(x: 0, y: 0, width: 160, height: 700)
+    let full1080Rect = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+    let thinStripRect = CGRect(x: 0, y: 0, width: 400, height: 44)
+    let fSmallC = CollageOverlaysRenderer.adaptiveWatermarkFontSize(style: .corner, canvasRect: smallRect)
+    let fWideC = CollageOverlaysRenderer.adaptiveWatermarkFontSize(style: .corner, canvasRect: wideCodeRect)
+    let fTallC = CollageOverlaysRenderer.adaptiveWatermarkFontSize(style: .corner, canvasRect: tallBarRect)
+    let fFullC = CollageOverlaysRenderer.adaptiveWatermarkFontSize(style: .corner, canvasRect: full1080Rect)
+    let fThinMaxC = CollageOverlaysRenderer.adaptiveWatermarkFontSize(
+        style: .corner, canvasRect: thinStripRect, sizeScale: CaptureWatermarkConfig.maxSizeScale
+    )
+    check(fSmallC >= 7.5 && fWideC >= 12.0 && fTallC >= 10.0, "小图与宽/竖长条默认角标字号不应塌缩成极小字: \(fSmallC)/\(fWideC)/\(fTallC)")
+    check(fSmallC < fWideC && fWideC < fFullC && fFullC <= 24.0, "角标字号应随截图面积亚线性平滑增长且全屏不过大: \(fSmallC) < \(fWideC) < \(fFullC)")
+    check(fThinMaxC <= 22.0, "极扁长条图即便拉满 100 档，角标字号也不得溢出画布高度: \(fThinMaxC)")
+    // 验证平铺水印在 120x80 小图正中心附近必有文字像素（杜绝小图落入空隙）
+    let centerHit: Bool = {
+        let w = tiledBaked!.width, h = tiledBaked!.height
+        var diff = 0
+        for y in (h / 3)..<(2 * h / 3) {
+            for x in (w / 4)..<(3 * w / 4) {
+                let off = (y * w + x) * 4
+                if tiledBytes[off] != plainBytes[off] || tiledBytes[off + 1] != plainBytes[off + 1] {
+                    diff += 1
+                }
+            }
+        }
+        return diff > 20
+    }()
+    check(centerHit, "居中对称平铺水印在小图中央区域应稳定出现完整水印文字")
+
+    // 2.6) 大圆角 / 全胶囊 / 正圆叠加角标水印：必须完全避让圆角裁切线（裁剪前后像素逐字节一致、零截断）
+    func renderCornerWatermarkBytes(w: Int, h: Int, cornerR: CGFloat, text: String, sizeScale: CGFloat, clipped: Bool) -> [UInt8] {
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = CGContext(
+            data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        let rect = CGRect(x: 0, y: 0, width: w, height: h)
+        if clipped, cornerR > 0.5 {
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: cornerR, cornerHeight: cornerR, transform: nil))
+            ctx.clip()
+        }
+        CollageOverlaysRenderer.drawWatermark(
+            text: text, style: .corner, canvasRect: rect, isDarkBg: true,
+            opacity: 0.9, sizeScale: sizeScale, cornerRadius: cornerR, ctx: ctx
+        )
+        return buf
+    }
+    let roundedCases: [(String, Int, Int, CGFloat, String, CGFloat)] = [
+        ("669x286 全胶囊超大角标", 669, 286, 143, "MSnip", 2.5),
+        ("260x260 正圆大号角标", 260, 260, 130, "MSnip", 1.6),
+        ("500x240 60%圆角长文案", 500, 240, 72, "Confidential · 2026-12-09", 1.4),
+        ("120x360 窄竖胶囊", 120, 360, 60, "MSnip", 1.0)
+    ]
+    for (label, cw, ch, cr, txt, sc) in roundedCases {
+        let unclipped = renderCornerWatermarkBytes(w: cw, h: ch, cornerR: cr, text: txt, sizeScale: sc, clipped: false)
+        let clipped = renderCornerWatermarkBytes(w: cw, h: ch, cornerR: cr, text: txt, sizeScale: sc, clipped: true)
+        var nonZero = 0
+        var diffPx = 0
+        for i in stride(from: 0, to: unclipped.count, by: 4) {
+            if unclipped[i + 3] > 0 { nonZero += 1 }
+            if unclipped[i] != clipped[i] || unclipped[i + 1] != clipped[i + 1]
+                || unclipped[i + 2] != clipped[i + 2] || unclipped[i + 3] != clipped[i + 3] {
+                diffPx += 1
+            }
+        }
+        check(nonZero > 100 && diffPx == 0, "\(label) 叠加角标应完整落在圆角安全区内（零像素被圆角截断）: nonZero=\(nonZero), clippedPx=\(diffPx)")
+    }
 
     // 3) 二维码归一化坐标映射到覆盖层翻转坐标系（左上角原点）
     let det = DetectedBarcode(payload: "https://example.com", box: CGRect(x: 0.2, y: 0.1, width: 0.3, height: 0.4), isQRCode: true)

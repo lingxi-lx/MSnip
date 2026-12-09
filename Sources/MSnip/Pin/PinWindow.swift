@@ -89,7 +89,8 @@ final class PinWindow: NSPanel {
         let pad = PinGlowContainerView.glowPadding
         let content = PinContentView(cgImage: cgImage, baseSize: initialBaseSize, initialSize: initialImgFrame.size)
         self.pinContentView = content
-        self.glowContainer = PinGlowContainerView(contentView: content, glowStrength: self.glowStrength)
+        let detectedCorner = ImageTransform.detectRoundedCornerRadiusRatio(in: cgImage)
+        self.glowContainer = PinGlowContainerView(contentView: content, glowStrength: self.glowStrength, cornerRadiusRatio: detectedCorner)
 
         let initialWindowFrame = initialImgFrame.insetBy(dx: -pad, dy: -pad)
         super.init(
@@ -191,21 +192,21 @@ final class PinWindow: NSPanel {
         switch event.type {
         case .mouseMoved:
             let cp = pinContentView.convert(event.locationInWindow, from: nil)
-            let edge = PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach)
+            let edge = PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach, cornerRadiusRatio: glowContainer.cornerRadiusRatio)
             if (edge != nil || pinContentView.bounds.contains(cp)), !isMouseInPin { updatePinHover(true) }
             if handleResizeHover(contentPoint: cp) { return }
             super.sendEvent(event)
 
         case .cursorUpdate:
             let cp = pinContentView.convert(event.locationInWindow, from: nil)
-            if let edge = resizeState.activeEdge ?? PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach) {
+            if let edge = resizeState.activeEdge ?? PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach, cornerRadiusRatio: glowContainer.cornerRadiusRatio) {
                 PinResizeCursorFactory.cursor(for: edge).set(); return
             }
             super.sendEvent(event)
 
         case .leftMouseDown:
             let cp = pinContentView.convert(event.locationInWindow, from: nil)
-            let hitEdge = PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach)
+            let hitEdge = PinResizeEdge.hitTest(point: cp, in: pinContentView.bounds, outerSlop: PinGlowContainerView.outerResizeReach, cornerRadiusRatio: glowContainer.cornerRadiusRatio)
             guard hitEdge != nil || pinContentView.bounds.contains(cp) else { return }
             if !isKeyWindow { makeKeyAndOrderFront(nil) }
             ensureLiveTextAnalyzedIfNeeded()
@@ -539,9 +540,13 @@ extension PinWindow {
     func endAnnotationEditing(commit: Bool, reanalyzeLiveText: Bool = true) {
         guard editorCanvas != nil || toolbarPanel != nil else { return }
         editorCanvas?.commitTextField()
+        let cornerPt = glowContainer.cornerRadiusRatio > 0.005
+            ? min(baseSize.width, baseSize.height) * 0.5 * glowContainer.cornerRadiusRatio
+            : 0
         if commit, let baked = AnnotationRenderer.bakeExportImage(
             sampler: acquireBaseSampler(), selection: CGRect(origin: .zero, size: baseSize),
-            imageScale: imageScale, annotations: annotationDoc.objects
+            imageScale: imageScale, annotations: annotationDoc.objects,
+            cornerRadiusPt: cornerPt
         ) {
             currentCGImage = baked
             ToastHUD.show(message: L("已更新贴图标注"))
@@ -589,11 +594,18 @@ extension PinWindow {
     @objc func rotateClockwise90() { applyImageTransform(ImageTransform.rotateClockwise90, toast: L("已顺时针旋转 90°")) }
     @objc func flipHorizontal() { applyImageTransform(ImageTransform.flipHorizontal, toast: L("已水平镜像翻转")) }
 
+    func syncGlowCornerRadius() {
+        let ratio = ImageTransform.detectRoundedCornerRadiusRatio(in: currentCGImage)
+        glowContainer.cornerRadiusRatio = ratio
+        syncResizeChromeCornerRadius(ratio)
+    }
+
     private func applyImageTransform(_ transform: (CGImage) -> CGImage?, toast: String) {
         guard editorCanvas == nil, !isClickThrough else { return }
         guard let nextCG = transform(currentCGImage) else { return }
         baseCGImage = nextCG
         currentCGImage = nextCG
+        syncGlowCornerRadius()
         activeBaseSampler = nil
         annotationDoc = AnnotationDocument()
         let nextBase = NSSize(

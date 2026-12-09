@@ -312,7 +312,7 @@ extension OverlayView {
         }
 
         for handle in ResizeHandle.allCases {
-            let p = handle.point(in: sel)
+            let p = handle.point(in: sel, cornerRadius: cornerRadius)
             let hr = CGRect(x: p.x - 4.75, y: p.y - 4.75, width: 9.5, height: 9.5)
             ctx.setFillColor(borderCol.cgColor)
             ctx.fillEllipse(in: hr)
@@ -487,6 +487,92 @@ final class OverlaySaveMenuView: NSView {
                 font: .systemFont(ofSize: 12.0, weight: hov ? .semibold : .medium),
                 color: hov ? MSnipUITheme.accent : MSnipUITheme.inkPrimary
             )
+        }
+    }
+}
+
+/// 独立缓存的尺寸/状态胶囊视图（主次分色 + 四向外部避让 + 静态 `shadowPath`，过渡滑行期间仅 GPU 移动坐标，零文本重绘）
+final class OverlayHudPillView: NSView {
+    private static let primaryFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+    private static let detailFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .medium)
+    private static let primaryAttrs: [NSAttributedString.Key: Any] = [.font: primaryFont]
+    private static let detailAttrs: [NSAttributedString.Key: Any] = [.font: detailFont]
+
+    private var currentPrimary: String = ""
+    private var currentDetail: String = ""
+    private var primaryW: CGFloat = 0
+    private var detailW: CGFloat = 0
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.14
+        layer?.shadowRadius = 5
+        layer?.shadowOffset = CGSize(width: 0, height: -1.5)
+        isHidden = true
+    }
+
+    @available(*, unavailable)
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func update(
+        primary: String?,
+        detail: String? = nil,
+        anchorRect: CGRect?,
+        containerBounds: CGRect,
+        avoidRects: [CGRect] = [],
+        topMargin: CGFloat = 8
+    ) {
+        guard let primary, !primary.isEmpty, let anchor = anchorRect else {
+            if !isHidden { isHidden = true }
+            return
+        }
+        let nextDetail = detail ?? ""
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        if primary != currentPrimary || nextDetail != currentDetail {
+            currentPrimary = primary
+            currentDetail = nextDetail
+            primaryW = ceil((primary as NSString).size(withAttributes: Self.primaryAttrs).width)
+            detailW = nextDetail.isEmpty ? 0 : ceil((nextDetail as NSString).size(withAttributes: Self.detailAttrs).width)
+            let w = primaryW + (detailW > 0 ? (5 + detailW) : 0) + 14
+            let h: CGFloat = 21
+            if frame.size != NSSize(width: w, height: h) {
+                setFrameSize(NSSize(width: w, height: h))
+                layer?.shadowPath = CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
+            }
+            needsDisplay = true
+        }
+        let origin = Geometry.hudPillOrigin(
+            pillSize: frame.size, anchor: anchor, containerBounds: containerBounds,
+            avoidRects: avoidRects, topMargin: topMargin
+        )
+        if frame.origin != origin { setFrameOrigin(origin) }
+        if isHidden { isHidden = false }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !currentPrimary.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let pill = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
+        ctx.setFillColor(MSnipUITheme.cardBg.withAlphaComponent(0.95).cgColor)
+        ctx.addPath(pill); ctx.fillPath()
+        ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor)
+        ctx.setLineWidth(1.0)
+        ctx.addPath(pill); ctx.strokePath()
+        let x: CGFloat = 7
+        GeekTheme.drawText(currentPrimary, in: CGRect(x: x, y: 0, width: primaryW + 1, height: bounds.height),
+                           font: Self.primaryFont, color: MSnipUITheme.inkPrimary, align: .left)
+        if !currentDetail.isEmpty {
+            GeekTheme.drawText(currentDetail, in: CGRect(x: x + primaryW + 5, y: 0, width: detailW + 1, height: bounds.height),
+                               font: Self.detailFont, color: MSnipUITheme.inkSecondary, align: .left)
         }
     }
 }

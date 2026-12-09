@@ -370,6 +370,123 @@ func testV031Features() {
         g.noteMouseDown(at: p, clickCount: 2, nearText: true, hadActiveSelection: false, analysisSettled: false, forceBypassText: true)
         check(g.shouldCloseOnMouseUp(at: p), "按住 Option 双击应绕过文字保护直接关闭贴图")
     }
+
+    // 19) OverlayDoubleClickCopyGuard：截屏选区双击复制防误触（远程控制 / 双击拖拽 / 刚建完选区不误退出）
+    do {
+        var g = OverlayDoubleClickCopyGuard()
+        let sel = CGRect(x: 100, y: 100, width: 320, height: 220)
+        let p = CGPoint(x: 200, y: 180)
+
+        // 19.1 刚创建/变更选区后的首次点击（即便远程桌面带来 clickCount==2）绝不应直接复制退出
+        g.noteSelectionChanged()
+        g.noteBlankInteriorMouseDown(at: p, selection: sel, now: 10.0, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: p, selection: sel, now: 10.05), "锁定选区后的首次静止点击仅作为双击起点，不应直接退出")
+
+        // 19.2 同一选区空白处连续第二次静止点击（在双击时间窗与 8pt 内）应触发复制退出
+        g.noteBlankInteriorMouseDown(at: CGPoint(x: p.x + 3, y: p.y - 2), selection: sel, now: 10.25, doubleClickInterval: 0.5)
+        check(g.shouldFinishOnMouseUp(at: CGPoint(x: p.x + 4, y: p.y - 2), selection: sel, now: 10.28), "已锁定选区空白处连续两次静止点击应触发复制")
+
+        // 19.3 双击拖拽（第二次按下后拖拽 ≥4pt，如远程控制/触控板拖移）绝不应退出
+        g.noteBlankInteriorMouseDown(at: p, selection: sel, now: 20.0, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: p, selection: sel, now: 20.03), "第一次点击不应退出")
+        g.noteBlankInteriorMouseDown(at: p, selection: sel, now: 20.20, doubleClickInterval: 0.5)
+        g.noteDragged(to: CGPoint(x: p.x + 12, y: p.y))
+        check(!g.shouldFinishOnMouseUp(at: CGPoint(x: p.x + 12, y: p.y), selection: sel, now: 20.30), "双击拖拽不应误触发复制退出")
+
+        // 19.4 超过双击时间窗或两次点击相距 >8pt 不应退出
+        g.noteBlankInteriorMouseDown(at: p, selection: sel, now: 30.0, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: p, selection: sel, now: 30.02), "首次点击不应退出")
+        g.noteBlankInteriorMouseDown(at: p, selection: sel, now: 30.80, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: p, selection: sel, now: 30.82), "超时后的第二次点击不应触发双击复制")
+        g.noteBlankInteriorMouseDown(at: CGPoint(x: p.x + 20, y: p.y), selection: sel, now: 30.95, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: CGPoint(x: p.x + 20, y: p.y), selection: sel, now: 30.97), "相距 >8pt 的点击不应触发双击复制")
+
+        // 19.5 选区移动/变更后自动失效
+        g.noteBlankInteriorMouseDown(at: p, selection: sel, now: 40.0, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: p, selection: sel, now: 40.02), "首次点击不应退出")
+        let movedSel = sel.offsetBy(dx: 10, dy: 0)
+        g.noteSelectionChanged()
+        g.noteBlankInteriorMouseDown(at: p, selection: movedSel, now: 40.15, doubleClickInterval: 0.5)
+        check(!g.shouldFinishOnMouseUp(at: p, selection: movedSel, now: 40.17), "选区变更后点击不应触发双击复制")
+    }
+
+    // 20) ImageTransform.detectRoundedCornerRadiusRatio：贴图发光边自适应圆角探测
+    do {
+        // 20.1 纯色不透明直角图返回 0
+        let opaqueRect = makeSolidTestImage(w: 240, h: 160, r: 0.2, g: 0.3, b: 0.4)
+        check(ImageTransform.detectRoundedCornerRadiusRatio(in: opaqueRect) == 0, "直角矩形图不应识别出圆角")
+
+        // 20.2 圆角烘焙图（16% / 60% / 100%）精准反推出圆角比例
+        let sampler = PixelSampler(cgImage: opaqueRect)
+        let sel = CGRect(x: 0, y: 0, width: 240, height: 160)
+        for targetRatio in [CGFloat(0.16), CGFloat(0.60), CGFloat(1.0)] {
+            let rPt = min(sel.width, sel.height) * 0.5 * targetRatio
+            if let rounded = AnnotationRenderer.bakeExportImage(sampler: sampler, selection: sel, imageScale: 1.0, annotations: [], cornerRadiusPt: rPt) {
+                let detected = ImageTransform.detectRoundedCornerRadiusRatio(in: rounded)
+                check(abs(detected - targetRatio) < 0.03, "圆角比例 \(targetRatio) 应精准识别，实际=\(detected)")
+            } else {
+                check(false, "圆角测试图烘焙失败")
+            }
+        }
+
+        // 20.3 带透明阴影外边距的独立窗口图（四边中点全透明）应返回 0，避免误加圆角框
+        if let shadowed = BackdropBeautifier.applyTransparentWindowShadow(to: opaqueRect, imageScale: 1.0) {
+            check(ImageTransform.detectRoundedCornerRadiusRatio(in: shadowed) == 0, "带透明阴影边距的独立窗口图应返回 0")
+        }
+
+        // 20.4 45° 斜切八边形不应被误认为圆角
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let octCtx = CGContext(data: nil, width: 200, height: 200, bitsPerComponent: 8, bytesPerRow: 200 * 4, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        octCtx.clear(CGRect(x: 0, y: 0, width: 200, height: 200))
+        octCtx.setFillColor(CGColor(srgbRed: 0.2, green: 0.3, blue: 0.4, alpha: 1))
+        let cut: CGFloat = 40
+        octCtx.move(to: CGPoint(x: cut, y: 0))
+        octCtx.addLine(to: CGPoint(x: 200 - cut, y: 0))
+        octCtx.addLine(to: CGPoint(x: 200, y: cut))
+        octCtx.addLine(to: CGPoint(x: 200, y: 200 - cut))
+        octCtx.addLine(to: CGPoint(x: 200 - cut, y: 200))
+        octCtx.addLine(to: CGPoint(x: cut, y: 200))
+        octCtx.addLine(to: CGPoint(x: 0, y: 200 - cut))
+        octCtx.addLine(to: CGPoint(x: 0, y: cut))
+        octCtx.closePath()
+        octCtx.fillPath()
+        if let octImg = octCtx.makeImage() {
+            check(ImageTransform.detectRoundedCornerRadiusRatio(in: octImg) == 0, "45° 直线斜切角不应误识别为圆角")
+        }
+    }
+
+    // 21) 圆角锚点与热区跟随圆角弧线（截屏选区四角控制柄 + 贴图圆角缩放热区）
+    do {
+        let sel = CGRect(x: 100, y: 50, width: 400, height: 200)
+        let r: CGFloat = 100 // 100% 胶囊圆角
+        let expectedInset = r * (1.0 - sqrt(0.5))
+        let tl = ResizeHandle.topLeft.point(in: sel, cornerRadius: r)
+        let br = ResizeHandle.bottomRight.point(in: sel, cornerRadius: r)
+        let topMid = ResizeHandle.top.point(in: sel, cornerRadius: r)
+        check(abs(tl.x - (sel.minX + expectedInset)) < 0.01 && abs(tl.y - (sel.minY + expectedInset)) < 0.01,
+              "圆角选区左上锚点应贴合 45° 圆角弧线，实际=\(tl)")
+        check(abs(br.x - (sel.maxX - expectedInset)) < 0.01 && abs(br.y - (sel.maxY - expectedInset)) < 0.01,
+              "圆角选区右下锚点应贴合 45° 圆角弧线，实际=\(br)")
+        check(topMid == CGPoint(x: sel.midX, y: sel.minY), "四边中点锚点不应偏移")
+        check(Geometry.hitHandle(at: tl, in: sel, cornerRadius: r) == .topLeft, "点击圆角弧线上的左上锚点应命中 .topLeft")
+        check(Geometry.hitHandle(at: CGPoint(x: sel.minX, y: sel.minY), in: sel, cornerRadius: r) == nil,
+              "大圆角外部直角空区不应再误命中 .topLeft 锚点")
+
+        // 贴图大圆角缩放热区：命中 45° 弧线、放行外部透明角区、放行内部画面
+        let pinBounds = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let pr: CGFloat = 60 // 60% 圆角
+        let arcOffset = pr * (1.0 - sqrt(0.5))
+        check(PinResizeEdge.hitTest(point: CGPoint(x: arcOffset, y: 200 - arcOffset), in: pinBounds, outerSlop: 4, cornerRadiusRatio: 0.6) == .topLeft,
+              "圆角贴图左上 45° 弧线应命中 .topLeft")
+        check(PinResizeEdge.hitTest(point: CGPoint(x: 300 - arcOffset, y: arcOffset), in: pinBounds, outerSlop: 4, cornerRadiusRatio: 0.6) == .bottomRight,
+              "圆角贴图右下 45° 弧线应命中 .bottomRight")
+        check(PinResizeEdge.hitTest(point: CGPoint(x: 4, y: 196), in: pinBounds, outerSlop: 4, cornerRadiusRatio: 0.6) == nil,
+              "圆角贴图外侧透明角空区不应命中缩放热区")
+        check(PinResizeEdge.hitTest(point: CGPoint(x: 40, y: 160), in: pinBounds, outerSlop: 4, cornerRadiusRatio: 0.6) == nil,
+              "圆角贴图内部文字区不应命中缩放热区")
+        check(PinResizeEdge.hitTest(point: CGPoint(x: 150, y: 198), in: pinBounds, outerSlop: 4, cornerRadiusRatio: 0.6) == .top,
+              "圆角贴图直边中段仍应命中 .top")
+    }
 }
 
 private func makeSolidTestImage(w: Int, h: Int, r: CGFloat, g: CGFloat, b: CGFloat) -> CGImage {

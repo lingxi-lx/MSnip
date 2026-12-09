@@ -13,8 +13,6 @@ final class OverlaySidePillsView: NSView {
 
     var onAction: ((PillAction) -> Void)?
     var onScrollAdjust: ((Int, CGFloat, Bool) -> Void)?
-    var hasCorner: Bool = false { didSet { needsDisplay = true } }
-    var hasWatermark: Bool = false { didSet { needsDisplay = true } }
     private var hoveredIdx: Int?
 
     override var isFlipped: Bool { true }
@@ -124,22 +122,17 @@ final class OverlaySidePillsView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: Self.barWidth * 0.5)
-        let specs: [(String, Bool)] = [
-            ("rectangle.roundedtop", hasCorner),
-            ("signature", hasWatermark),
-            ("macwindow", false)
-        ]
-        for (i, (sym, active)) in specs.enumerated() {
+        let symbols = ["rectangle.roundedtop", "signature", "macwindow"]
+        for (i, sym) in symbols.enumerated() {
             let r = rectForSlot(i).insetBy(dx: 1, dy: 1)
-            let hov = (hoveredIdx == i)
-            if active || hov {
+            if hoveredIdx == i {
                 ctx.saveGState()
-                ctx.setFillColor((active ? MSnipUITheme.accent : MSnipUITheme.subtleFill).cgColor)
+                ctx.setFillColor(MSnipUITheme.hoverFill.cgColor)
                 ctx.fillEllipse(in: r)
                 ctx.restoreGState()
             }
             let iconSz: CGFloat = (sym == "signature") ? 10.4 : 12.0
-            ToolbarView.drawToolbarIcon(sym, in: r, baseSize: iconSz, alpha: 0.96, tint: active ? .white : MSnipUITheme.inkPrimary)
+            ToolbarView.drawToolbarIcon(sym, in: r, baseSize: iconSz, alpha: 0.96, tint: MSnipUITheme.inkPrimary)
         }
     }
 }
@@ -177,12 +170,14 @@ extension OverlayView {
     }
 
     private static func imageWithinWorkerBudget(_ image: CGImage) -> CGImage {
+        // 只在超出管道上限时缩小。不按长边封顶：实测 3024×1964 的全屏选区缩到 1280 后，70–90px 的二维码就认不出了，
+        // 而原图扫码只比缩图多花几毫秒
         let maxBytes = VisionWorkerRequestHeader.maxPayloadBytes - 1024 * 1024
         let pixels = image.width * image.height
-        guard pixels * 4 > maxBytes, pixels > 0 else { return image }
+        guard pixels > 0, pixels * 4 > maxBytes else { return image }
         let ratio = sqrt(Double(maxBytes) / Double(pixels * 4))
-        let nw = max(64, Int(Double(image.width) * ratio))
-        let nh = max(64, Int(Double(image.height) * ratio))
+        let nw = max(64, Int((CGFloat(image.width) * ratio).rounded()))
+        let nh = max(64, Int((CGFloat(image.height) * ratio).rounded()))
         guard let ctx = CGContext(
             data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: 0,
             space: ColorSpaces.sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -206,7 +201,7 @@ extension OverlayView {
     }
 
     /// 在覆盖层选区内绘制与导出 100% 像素对齐的实时快捷水印（必须在圆角裁剪区域内、标注绘制之后调用）
-    func drawLiveWatermarkIfNeeded(in ctx: CGContext, sel: CGRect) {
+    func drawLiveWatermarkIfNeeded(in ctx: CGContext, sel: CGRect, cornerRadius: CGFloat) {
         guard activeWatermarkStyle != .none, !isRecordingMode else { return }
         let isDark = selectionIsDarkForWatermark(sel: sel)
         ctx.saveGState()
@@ -219,6 +214,7 @@ extension OverlayView {
             isDarkBg: isDark,
             opacity: watermarkConfig.opacity,
             sizeScale: watermarkConfig.sizeScale,
+            cornerRadius: cornerRadius,
             ctx: ctx
         )
         ctx.restoreGState()
@@ -489,5 +485,251 @@ private final class BarcodeMenuActionProxy: NSObject {
     @objc func invoke(_ sender: NSMenuItem) {
         guard handlers.indices.contains(sender.tag) else { return }
         handlers[sender.tag]()
+    }
+}
+
+// MARK: - 选区右侧圆角比例悬浮滑块（可拖拽 / 滚轮 / 数字直输）
+
+/// 选区右侧圆角比例悬浮胶囊（支持点击跳转、丝滑拖拽 0%~100%、滚轮微调与数字直接输入）
+final class OverlayCornerSliderView: NSView, NSTextFieldDelegate {
+    var ratio: CGFloat = 0 {
+        didSet {
+            let clamped = min(1.0, max(0.0, ratio))
+            if abs(ratio - clamped) > 0.0001 { ratio = clamped; return }
+            if !isSyncingFromField && !isEditingInput { syncFieldText() }
+            syncFieldAppearance()
+            needsDisplay = true
+        }
+    }
+
+    var onRatioChanged: ((CGFloat) -> Void)?
+    var onRequestClose: (() -> Void)?
+
+    private let percentField = NSTextField()
+    private var isSyncingFromField = false
+    private var isDraggingThumb = false { didSet { needsDisplay = true } }
+    private var hoveredInput = false { didSet { if oldValue != hoveredInput { needsDisplay = true } } }
+    private var hoveredTrack = false { didSet { if oldValue != hoveredTrack { needsDisplay = true } } }
+
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    static let barSize = NSSize(width: 168, height: 32)
+    private let trackMinX: CGFloat = 14
+    private let trackMaxX: CGFloat = 108
+    private var inputWellRect: CGRect { CGRect(x: 120, y: 5, width: 41, height: 22) }
+
+    var isEditingInput: Bool { !isHidden && fieldHasFocus }
+
+    /// 输入框（含编辑中的字段编辑器）是否持有焦点，不管面板是否隐藏：隐藏时要靠它交还焦点
+    private var fieldHasFocus: Bool {
+        guard let fr = window?.firstResponder as? NSView else { return false }
+        return fr === percentField || fr.isDescendant(of: percentField)
+    }
+
+    init() {
+        super.init(frame: NSRect(origin: .zero, size: Self.barSize))
+        wantsLayer = true
+        layer?.masksToBounds = false
+        layer?.shadowColor = NSColor(srgbRed: 0.04, green: 0.08, blue: 0.16, alpha: 1.0).cgColor
+        layer?.shadowOpacity = 0.16
+        layer?.shadowRadius = 8
+        layer?.shadowOffset = CGSize(width: 0, height: 3)
+        setupPercentField()
+    }
+
+    @available(*, unavailable)
+    required convenience init?(coder: NSCoder) { fatalError() }
+
+    private func setupPercentField() {
+        percentField.isBordered = false; percentField.isBezeled = false
+        percentField.drawsBackground = false; percentField.backgroundColor = .clear
+        percentField.focusRingType = .none; percentField.alignment = .right
+        percentField.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
+        percentField.maximumNumberOfLines = 1; percentField.usesSingleLineMode = true
+        percentField.cell?.isScrollable = true; percentField.cell?.wraps = false
+        percentField.delegate = self; percentField.stringValue = "0"
+        let well = inputWellRect
+        let fh = ceil(percentField.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 60, height: 30)).height ?? 14)
+        // 使用整数点 y，避免 1x 屏首次点击进入编辑态时 AppKit 焦点裁剪层错位导致数字上跳
+        percentField.frame = NSRect(x: well.minX + 2, y: well.minY + floor((well.height - fh) * 0.5), width: well.width - 16, height: fh)
+        addSubview(percentField)
+        syncFieldAppearance()
+    }
+
+    private func syncFieldText() {
+        let pct = "\(Int((ratio * 100).rounded()))"
+        if percentField.stringValue != pct { percentField.stringValue = pct }
+    }
+
+    private func syncFieldAppearance() {
+        let pct = Int((ratio * 100).rounded())
+        percentField.textColor = isEditingInput
+            ? MSnipUITheme.inkPrimary
+            : (pct > 0 ? MSnipUITheme.accent : MSnipUITheme.inkSecondary)
+        percentField.placeholderAttributedString = NSAttributedString(
+            string: "0",
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold), .foregroundColor: MSnipUITheme.inkMuted]
+        )
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        syncFieldAppearance(); needsDisplay = true
+    }
+
+    func endTextEditingIfNeeded() {
+        guard fieldHasFocus else { return }
+        syncFieldText()
+        if let parent = superview { window?.makeFirstResponder(parent) }
+        syncFieldAppearance(); needsDisplay = true
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() {
+        addCursorRect(CGRect(x: 0, y: 0, width: inputWellRect.minX, height: bounds.height), cursor: .pointingHand)
+        addCursorRect(inputWellRect, cursor: .iBeam)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override var isHidden: Bool { didSet { if isHidden { clearHover(); endTextEditingIfNeeded() } } }
+    override func mouseMoved(with event: NSEvent) { updateHover(atLocalPoint: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { clearHover() }
+    override func viewWillMove(toWindow newWindow: NSWindow?) { super.viewWillMove(toWindow: newWindow); if newWindow == nil { clearHover() } }
+
+    func updateHover(atLocalPoint p: CGPoint) {
+        guard !isDraggingThumb else { return }
+        let onInput = inputWellRect.contains(p), onTrack = !onInput && bounds.contains(p)
+        if onInput { NSCursor.iBeam.set() } else { NSCursor.pointingHand.set() }
+        if hoveredInput != onInput { hoveredInput = onInput }
+        if hoveredTrack != onTrack { hoveredTrack = onTrack }
+        if isEditingInput && onInput { FloatingTooltipHUD.hide(for: self); return }
+        let tip = onInput ? L("输入 0–100 圆角百分比（支持 ↑↓ 微调）") : L("左右拖拽或滚轮调节圆角比例（100% 为胶囊/正圆）")
+        FloatingTooltipHUD.show(tip, anchorRectInView: onInput ? inputWellRect : bounds, of: self)
+    }
+
+    func clearHover() {
+        FloatingTooltipHUD.hide(for: self)
+        if hoveredInput { hoveredInput = false }
+        if hoveredTrack { hoveredTrack = false }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        FloatingTooltipHUD.hide(for: self)
+        let p = convert(event.locationInWindow, from: nil)
+        if inputWellRect.contains(p) {
+            window?.makeFirstResponder(percentField)
+            percentField.selectText(nil)
+            syncFieldAppearance(); needsDisplay = true
+            return
+        }
+        endTextEditingIfNeeded()
+        isDraggingThumb = true
+        updateRatio(atX: p.x)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDraggingThumb else { return }
+        updateRatio(atX: convert(event.locationInWindow, from: nil).x)
+    }
+
+    override func mouseUp(with event: NSEvent) { isDraggingThumb = false }
+
+    override func scrollWheel(with event: NSEvent) {
+        let delta = event.hasPreciseScrollingDeltas ? (-event.scrollingDeltaY * 0.004) : (event.scrollingDeltaY > 0 ? 0.02 : -0.02)
+        guard abs(delta) > 0.0005 else { return }
+        endTextEditingIfNeeded()
+        applyNewRatio(min(1.0, max(0.0, ratio + delta)))
+    }
+
+    // MARK: - NSTextFieldDelegate
+
+    func controlTextDidBeginEditing(_ obj: Notification) { FloatingTooltipHUD.hide(for: self); syncFieldAppearance(); needsDisplay = true }
+    func controlTextDidEndEditing(_ obj: Notification) { syncFieldText(); syncFieldAppearance(); needsDisplay = true }
+
+    func controlTextDidChange(_ obj: Notification) {
+        let raw = percentField.stringValue
+        var digits = ""
+        for s in raw.unicodeScalars {
+            if s.value >= 48 && s.value <= 57 { digits.unicodeScalars.append(s) }
+            else if s.value >= 0xFF10 && s.value <= 0xFF19 { digits.unicodeScalars.append(UnicodeScalar(s.value - 0xFF10 + 48)!) }
+        }
+        if digits.count > 3 { digits = String(digits.prefix(3)) }
+        if digits != raw {
+            percentField.stringValue = digits
+            percentField.currentEditor()?.selectedRange = NSRange(location: digits.count, length: 0)
+        }
+        guard let v = Int(digits) else { return }
+        isSyncingFromField = true
+        applyNewRatio(CGFloat(min(100, max(0, v))) / 100.0)
+        isSyncingFromField = false
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) { endTextEditingIfNeeded(); return true }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) { endTextEditingIfNeeded(); onRequestClose?(); return true }
+        if commandSelector == #selector(NSResponder.moveUp(_:)) || commandSelector == #selector(NSResponder.moveDown(_:)) {
+            let step = (commandSelector == #selector(NSResponder.moveUp(_:))) ? 1 : -1
+            let next = min(100, max(0, (Int(percentField.stringValue) ?? Int((ratio * 100).rounded())) + step))
+            percentField.stringValue = "\(next)"
+            textView.selectedRange = NSRange(location: percentField.stringValue.count, length: 0)
+            isSyncingFromField = true; applyNewRatio(CGFloat(next) / 100.0); isSyncingFromField = false
+            return true
+        }
+        return false
+    }
+
+    private func updateRatio(atX x: CGFloat) {
+        var raw = (x - trackMinX) / max(1, trackMaxX - trackMinX)
+        if raw < 0.02 { raw = 0.0 } else if raw > 0.98 { raw = 1.0 }
+        applyNewRatio(min(1.0, max(0.0, raw)))
+    }
+
+    private func applyNewRatio(_ next: CGFloat) { ratio = next; onRatioChanged?(next) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        MSnipUITheme.drawPorcelainBar(ctx: ctx, bounds: bounds, radius: 9.0)
+
+        let cy = bounds.height * 0.5, trackH: CGFloat = 5.0, trackW = trackMaxX - trackMinX
+        let trackRect = CGRect(x: trackMinX, y: round(cy - trackH * 0.5), width: trackW, height: trackH)
+
+        ctx.saveGState()
+        let bgTrack = CGPath(roundedRect: trackRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)
+        ctx.setFillColor(MSnipUITheme.sidebarBg.cgColor); ctx.addPath(bgTrack); ctx.fillPath()
+        ctx.setStrokeColor(MSnipUITheme.borderHairline.cgColor); ctx.setLineWidth(1.0); ctx.addPath(bgTrack); ctx.strokePath()
+
+        let fillW = max(0, min(trackW, trackW * ratio))
+        if fillW > 1.0 {
+            let fillRect = CGRect(x: trackMinX, y: trackRect.minY, width: fillW, height: trackH)
+            ctx.setFillColor(MSnipUITheme.accent.cgColor)
+            ctx.addPath(CGPath(roundedRect: fillRect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil)); ctx.fillPath()
+        }
+
+        let thumbR: CGFloat = (isDraggingThumb || hoveredTrack) ? 6.8 : 5.8
+        let thumbRect = CGRect(x: trackMinX + fillW - thumbR, y: cy - thumbR, width: thumbR * 2, height: thumbR * 2)
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 3.0, color: NSColor.black.withAlphaComponent(0.20).cgColor)
+        ctx.setFillColor(NSColor.white.cgColor); ctx.fillEllipse(in: thumbRect)
+        ctx.restoreGState()
+        ctx.setStrokeColor(MSnipUITheme.accent.cgColor); ctx.setLineWidth(1.8); ctx.strokeEllipse(in: thumbRect.insetBy(dx: 0.5, dy: 0.5))
+
+        let well = inputWellRect, focused = isEditingInput
+        let wellPath = CGPath(roundedRect: well.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6.0, cornerHeight: 6.0, transform: nil)
+        if focused {
+            ctx.setStrokeColor(MSnipUITheme.accent.withAlphaComponent(0.20).cgColor); ctx.setLineWidth(3.0)
+            ctx.addPath(wellPath); ctx.strokePath()
+        }
+        ctx.setFillColor(MSnipUITheme.inputWellBg.cgColor); ctx.addPath(wellPath); ctx.fillPath()
+        let borderCol = focused ? MSnipUITheme.accent.withAlphaComponent(0.85)
+            : (hoveredInput ? MSnipUITheme.accent.withAlphaComponent(0.45) : MSnipUITheme.borderStrong)
+        ctx.setStrokeColor(borderCol.cgColor); ctx.setLineWidth(focused ? 1.2 : 0.9); ctx.addPath(wellPath); ctx.strokePath()
+        GeekTheme.drawText("%", in: CGRect(x: well.maxX - 13, y: well.minY, width: 10, height: well.height),
+                           font: .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium), color: MSnipUITheme.inkSecondary, align: .left)
+        ctx.restoreGState()
     }
 }

@@ -523,13 +523,18 @@ enum AnnotationEditChrome {
     }
 }
 
-/// 纯 GPU 硬件合成的四边暗化遮罩 + 自动吸附高亮框（零 CPU 全屏位图重绘、零 GPU 纹理上传）
+/// 纯 GPU 硬件合成的四边暗化遮罩 + 四角圆角补片 + 自动吸附高亮框（零 CPU 全屏位图重绘、拖拽圆角选区无遮罩切换断层）
 final class OverlayDimAndSnapView: NSView {
     private let dimTop = CALayer()
     private let dimBottom = CALayer()
     private let dimLeft = CALayer()
     private let dimRight = CALayer()
+    private let dimCornerTL = CAShapeLayer()
+    private let dimCornerTR = CAShapeLayer()
+    private let dimCornerBL = CAShapeLayer()
+    private let dimCornerBR = CAShapeLayer()
     private let snapBorder = CALayer()
+    private var cachedCornerParams: (radius: CGFloat, box: CGFloat, scale: CGFloat)?
 
     private static let dimColor = NSColor.black.withAlphaComponent(0.46).cgColor
 
@@ -545,6 +550,12 @@ final class OverlayDimAndSnapView: NSView {
             l.isOpaque = false
             root.addSublayer(l)
         }
+        for c in [dimCornerTL, dimCornerTR, dimCornerBL, dimCornerBR] {
+            c.fillColor = Self.dimColor
+            c.isOpaque = false
+            c.isHidden = true
+            root.addSublayer(c)
+        }
         snapBorder.backgroundColor = nil
         snapBorder.borderWidth = 2.0
         snapBorder.isHidden = true
@@ -556,7 +567,42 @@ final class OverlayDimAndSnapView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func update(highlightRect: CGRect?, showDim: Bool, showSnapBorder: Bool, borderColor: CGColor, scale: CGFloat = 2.0) {
+    private static func makeCornerSpandrelPath(corner: CGPoint, p1: CGPoint, p2: CGPoint, radius: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        p.move(to: corner)
+        p.addLine(to: p1)
+        p.addArc(tangent1End: corner, tangent2End: p2, radius: radius)
+        p.closeSubpath()
+        return p
+    }
+
+    private func hideCorners() {
+        dimCornerTL.isHidden = true; dimCornerTR.isHidden = true
+        dimCornerBL.isHidden = true; dimCornerBR.isHidden = true
+    }
+
+    private func updateCorners(in hl: CGRect, radius: CGFloat, scale s: CGFloat) {
+        let r = radius > 0.5 ? min(radius, min(hl.width, hl.height) * 0.5) : 0
+        guard r > 0.5 else { hideCorners(); return }
+        let b = min(ceil(r * s) / s, min(hl.width, hl.height))
+        let needsRebuild = cachedCornerParams.map {
+            abs($0.radius - r) > 0.001 || abs($0.box - b) > 0.001 || abs($0.scale - s) > 0.001
+        } ?? true
+        if needsRebuild {
+            cachedCornerParams = (r, b, s)
+            for c in [dimCornerTL, dimCornerTR, dimCornerBL, dimCornerBR] { c.contentsScale = s }
+            dimCornerTL.path = Self.makeCornerSpandrelPath(corner: .zero, p1: CGPoint(x: r, y: 0), p2: CGPoint(x: 0, y: r), radius: r)
+            dimCornerTR.path = Self.makeCornerSpandrelPath(corner: CGPoint(x: b, y: 0), p1: CGPoint(x: b - r, y: 0), p2: CGPoint(x: b, y: r), radius: r)
+            dimCornerBL.path = Self.makeCornerSpandrelPath(corner: CGPoint(x: 0, y: b), p1: CGPoint(x: r, y: b), p2: CGPoint(x: 0, y: b - r), radius: r)
+            dimCornerBR.path = Self.makeCornerSpandrelPath(corner: CGPoint(x: b, y: b), p1: CGPoint(x: b - r, y: b), p2: CGPoint(x: b, y: b - r), radius: r)
+        }
+        dimCornerTL.frame = CGRect(x: hl.minX, y: hl.minY, width: b, height: b); dimCornerTL.isHidden = false
+        dimCornerTR.frame = CGRect(x: hl.maxX - b, y: hl.minY, width: b, height: b); dimCornerTR.isHidden = false
+        dimCornerBL.frame = CGRect(x: hl.minX, y: hl.maxY - b, width: b, height: b); dimCornerBL.isHidden = false
+        dimCornerBR.frame = CGRect(x: hl.maxX - b, y: hl.maxY - b, width: b, height: b); dimCornerBR.isHidden = false
+    }
+
+    func update(highlightRect: CGRect?, showDim: Bool, cornerRadius: CGFloat = 0, showSnapBorder: Bool, borderColor: CGColor, scale: CGFloat = 2.0) {
         let w = bounds.width, h = bounds.height
         let s = max(1.0, scale)
         func snapPx(_ v: CGFloat) -> CGFloat { (v * s).rounded() / s }
@@ -577,6 +623,7 @@ final class OverlayDimAndSnapView: NSView {
         if !showDim {
             dimTop.isHidden = true; dimBottom.isHidden = true
             dimLeft.isHidden = true; dimRight.isHidden = true
+            hideCorners()
         } else if let hl = aligned {
             let topH = max(0, hl.minY), botH = max(0, h - hl.maxY)
             let leftW = max(0, hl.minX), rightW = max(0, w - hl.maxX)
@@ -584,9 +631,11 @@ final class OverlayDimAndSnapView: NSView {
             dimBottom.isHidden = botH <= 0; dimBottom.frame = CGRect(x: 0, y: hl.maxY, width: w, height: botH)
             dimLeft.isHidden = leftW <= 0; dimLeft.frame = CGRect(x: 0, y: hl.minY, width: leftW, height: hl.height)
             dimRight.isHidden = rightW <= 0; dimRight.frame = CGRect(x: hl.maxX, y: hl.minY, width: rightW, height: hl.height)
+            updateCorners(in: hl, radius: cornerRadius, scale: s)
         } else {
             dimTop.isHidden = false; dimTop.frame = bounds
             dimBottom.isHidden = true; dimLeft.isHidden = true; dimRight.isHidden = true
+            hideCorners()
         }
 
         if showSnapBorder, let hl = aligned {
@@ -595,92 +644,6 @@ final class OverlayDimAndSnapView: NSView {
             snapBorder.frame = hl.insetBy(dx: -0.5, dy: -0.5)
         } else {
             snapBorder.isHidden = true
-        }
-    }
-}
-
-/// 独立缓存的尺寸/状态胶囊视图（主次分色 + 四向外部避让 + 静态 `shadowPath`，过渡滑行期间仅 GPU 移动坐标，零文本重绘）
-final class OverlayHudPillView: NSView {
-    private static let primaryFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-    private static let detailFont = NSFont.monospacedDigitSystemFont(ofSize: 11.0, weight: .medium)
-    private static let primaryAttrs: [NSAttributedString.Key: Any] = [.font: primaryFont]
-    private static let detailAttrs: [NSAttributedString.Key: Any] = [.font: detailFont]
-
-    private var currentPrimary: String = ""
-    private var currentDetail: String = ""
-    private var primaryW: CGFloat = 0
-    private var detailW: CGFloat = 0
-
-    override var isFlipped: Bool { true }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.masksToBounds = false
-        layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.14
-        layer?.shadowRadius = 5
-        layer?.shadowOffset = CGSize(width: 0, height: -1.5)
-        isHidden = true
-    }
-
-    @available(*, unavailable)
-    required convenience init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func update(
-        primary: String?,
-        detail: String? = nil,
-        anchorRect: CGRect?,
-        containerBounds: CGRect,
-        avoidRects: [CGRect] = [],
-        topMargin: CGFloat = 8
-    ) {
-        guard let primary, !primary.isEmpty, let anchor = anchorRect else {
-            if !isHidden { isHidden = true }
-            return
-        }
-        let nextDetail = detail ?? ""
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-
-        if primary != currentPrimary || nextDetail != currentDetail {
-            currentPrimary = primary
-            currentDetail = nextDetail
-            primaryW = ceil((primary as NSString).size(withAttributes: Self.primaryAttrs).width)
-            detailW = nextDetail.isEmpty ? 0 : ceil((nextDetail as NSString).size(withAttributes: Self.detailAttrs).width)
-            let w = primaryW + (detailW > 0 ? (5 + detailW) : 0) + 14
-            let h: CGFloat = 21
-            if frame.size != NSSize(width: w, height: h) {
-                setFrameSize(NSSize(width: w, height: h))
-                layer?.shadowPath = CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
-            }
-            needsDisplay = true
-        }
-        let origin = Geometry.hudPillOrigin(
-            pillSize: frame.size, anchor: anchor, containerBounds: containerBounds,
-            avoidRects: avoidRects, topMargin: topMargin
-        )
-        if frame.origin != origin { setFrameOrigin(origin) }
-        if isHidden { isHidden = false }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard !currentPrimary.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let pill = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 5.5, cornerHeight: 5.5, transform: nil)
-        ctx.setFillColor(MSnipUITheme.cardBg.withAlphaComponent(0.95).cgColor)
-        ctx.addPath(pill); ctx.fillPath()
-        ctx.setStrokeColor(MSnipUITheme.borderStrong.cgColor)
-        ctx.setLineWidth(1.0)
-        ctx.addPath(pill); ctx.strokePath()
-        let x: CGFloat = 7
-        GeekTheme.drawText(currentPrimary, in: CGRect(x: x, y: 0, width: primaryW + 1, height: bounds.height),
-                           font: Self.primaryFont, color: MSnipUITheme.inkPrimary, align: .left)
-        if !currentDetail.isEmpty {
-            GeekTheme.drawText(currentDetail, in: CGRect(x: x + primaryW + 5, y: 0, width: detailW + 1, height: bounds.height),
-                               font: Self.detailFont, color: MSnipUITheme.inkSecondary, align: .left)
         }
     }
 }

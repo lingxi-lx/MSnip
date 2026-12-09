@@ -268,7 +268,6 @@ enum DebugSettingsSnapshot {
 
             let sidePills = OverlaySidePillsView()
             sidePills.appearance = app
-            sidePills.hasCorner = true; sidePills.hasWatermark = true
             writePNG(sidePills, named: "\(suffix)-bar-side-pills\(modeSuffix)", to: dir, background: bg)
 
             let cornerBar = OverlayCornerSliderView()

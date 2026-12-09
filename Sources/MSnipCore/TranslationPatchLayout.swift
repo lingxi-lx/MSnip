@@ -123,7 +123,42 @@ public enum TranslationPatchLayout {
         return CGRect(x: left, y: top, width: w, height: max(rect.height, bottom - top))
     }
 
-    /// 计算自适应字号上下界（像素单位）：不再用过死的比例提前截断上限，由真实 CoreText 排版尺寸决定能放下的最佳阅读字号
+    /// 消除紧邻原文底色块因内边距或 Vision 边界框外扩导致的竖向互叠（左上角原点像素坐标）：
+    /// 若两块在水平方向有重叠且加垫后纵向互压，按原始框中缝切分并保留 1px 清晰间隙，杜绝下一段涂抹盖掉上一段半行字。
+    public static func resolveVerticalOverlaps(
+        _ paddedRects: [CGRect],
+        rawBoxes: [CGRect],
+        gap: CGFloat = 1.0
+    ) -> [CGRect] {
+        guard paddedRects.count == rawBoxes.count, paddedRects.count > 1 else { return paddedRects }
+        var rects = paddedRects
+        let halfGap = max(0, gap * 0.5)
+        for i in 0..<rects.count {
+            for j in (i + 1)..<rects.count {
+                let hOverlap = min(rects[i].maxX, rects[j].maxX) - max(rects[i].minX, rects[j].minX)
+                guard hOverlap > 2.0 else { continue }
+                let (topIdx, botIdx) = rawBoxes[i].midY <= rawBoxes[j].midY ? (i, j) : (j, i)
+                guard rects[topIdx].maxY > rects[botIdx].minY - gap else { continue }
+                // 仅当两块原始框不是嵌套包含关系时按中缝切开
+                let rawTop = rawBoxes[topIdx], rawBot = rawBoxes[botIdx]
+                guard rawBot.midY > rawTop.midY + 2.0 else { continue }
+                let rawMid = (rawTop.maxY + rawBot.minY) * 0.5
+                let minSplit = rects[topIdx].minY + min(8.0, rects[topIdx].height * 0.5)
+                let maxSplit = rects[botIdx].maxY - min(8.0, rects[botIdx].height * 0.5)
+                guard maxSplit >= minSplit else { continue }
+                let splitY = min(maxSplit, max(minSplit, rawMid))
+                let newTopMaxY = max(rects[topIdx].minY + 6.0, min(rects[topIdx].maxY, splitY - halfGap))
+                let newBotMinY = min(rects[botIdx].maxY - 6.0, max(rects[botIdx].minY, splitY + halfGap))
+                rects[topIdx] = CGRect(x: rects[topIdx].minX, y: rects[topIdx].minY, width: rects[topIdx].width, height: max(6.0, newTopMaxY - rects[topIdx].minY))
+                rects[botIdx] = CGRect(x: rects[botIdx].minX, y: newBotMinY, width: rects[botIdx].width, height: max(6.0, rects[botIdx].maxY - newBotMinY))
+            }
+        }
+        return rects
+    }
+
+    /// 计算自适应字号上下界（像素单位）：
+    /// - 单段选区空间充沛时允许大幅放大易读；
+    /// - 多段整页严格锚定原始行高（最多微幅放大 ~12%），避免状态栏/空旷段落爆成 24pt 巨字、保持全页字号自然协调。
     public static func adaptiveFontRange(
         boxSize: CGSize,
         baseLineHeight: CGFloat,
@@ -131,14 +166,15 @@ public enum TranslationPatchLayout {
         isSingleBlock: Bool
     ) -> (minPt: CGFloat, maxPt: CGFloat, preferredPt: CGFloat) {
         let s = max(1.0, sc)
-        let origPt = max(10.0 * s, baseLineHeight * 0.82)
+        let origPt = max(9.0 * s, baseLineHeight * 0.80)
         let minPt = min(origPt, 6.0 * s)
-        // 仅限制字号不超过文本框自身高度与合理最大展示字号，避免紧框被二次折扣压小
         let hardMax: CGFloat = isSingleBlock
             ? min(max(origPt * 3.0, 44.0 * s), 56.0 * s)
-            : min(max(origPt * 2.0, 24.0 * s), 42.0 * s)
+            : min(max(origPt * 1.12, origPt + 1.5 * s), 34.0 * s)
         let maxPt = max(minPt, min(hardMax, boxSize.height))
-        let preferredPt = min(hardMax, max(13.5 * s, origPt * 1.15))
+        let preferredPt = isSingleBlock
+            ? min(hardMax, max(13.5 * s, origPt * 1.15))
+            : min(hardMax, origPt * 1.02)
         return (minPt, maxPt, preferredPt)
     }
 

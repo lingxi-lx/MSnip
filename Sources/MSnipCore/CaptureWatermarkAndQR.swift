@@ -84,7 +84,7 @@ public struct CaptureWatermarkConfig: Codable, Equatable, Sendable {
         return clampedSizeLevel(raw)
     }
 
-    /// 供水印渲染使用的最终文本：去首尾空白，空文案回落为 `MSnip`，开启「附加日期」时自动拼 ` · yyyy-MM-dd`
+    /// 供水印渲染使用的最终文本：去首尾空白，空文案回落为 `MSnip`，开启「附加日期」时自动拼 ` · yyyy.MM.dd`
     public func resolvedText(now: Date = Date()) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let base = trimmed.isEmpty ? "MSnip" : trimmed
@@ -100,7 +100,7 @@ public struct CaptureWatermarkConfig: Codable, Equatable, Sendable {
         let d = comps.day ?? 1
         let mm = m < 10 ? "0\(m)" : "\(m)"
         let dd = d < 10 ? "0\(d)" : "\(d)"
-        return "\(y)-\(mm)-\(dd)"
+        return "\(y).\(mm).\(dd)"
     }
 
     /// 采样选区内 6×6 网格像素估算底图明暗（Rec.709 相对亮度 < 0.52 视为深色），用于水印自适应高对比配色

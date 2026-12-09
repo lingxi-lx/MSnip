@@ -17,16 +17,18 @@ public enum ResizeHandle: CaseIterable, Sendable {
     case right, bottomRight, bottom
     case bottomLeft, left
 
-    /// 计算包围盒上对应控制柄的中心坐标（左上角为原点的坐标系）
-    public func point(in rect: CGRect) -> CGPoint {
+    /// 计算包围盒上对应控制柄的中心坐标（左上角为原点的坐标系）；指定 `cornerRadius > 0` 时四角控制柄自动贴合圆角 45° 弧线
+    public func point(in rect: CGRect, cornerRadius: CGFloat = 0) -> CGPoint {
+        let r = cornerRadius > 0.5 ? min(cornerRadius, min(rect.width, rect.height) * 0.5) : 0
+        let inset = r > 0.5 ? r * (1.0 - sqrt(0.5)) : 0
         switch self {
-        case .topLeft:     return CGPoint(x: rect.minX, y: rect.minY)
+        case .topLeft:     return CGPoint(x: rect.minX + inset, y: rect.minY + inset)
         case .top:         return CGPoint(x: rect.midX, y: rect.minY)
-        case .topRight:    return CGPoint(x: rect.maxX, y: rect.minY)
+        case .topRight:    return CGPoint(x: rect.maxX - inset, y: rect.minY + inset)
         case .right:       return CGPoint(x: rect.maxX, y: rect.midY)
-        case .bottomRight: return CGPoint(x: rect.maxX, y: rect.maxY)
+        case .bottomRight: return CGPoint(x: rect.maxX - inset, y: rect.maxY - inset)
         case .bottom:      return CGPoint(x: rect.midX, y: rect.maxY)
-        case .bottomLeft:  return CGPoint(x: rect.minX, y: rect.maxY)
+        case .bottomLeft:  return CGPoint(x: rect.minX + inset, y: rect.maxY - inset)
         case .left:        return CGPoint(x: rect.minX, y: rect.midY)
         }
     }
@@ -154,10 +156,10 @@ public enum Geometry {
         return CGRect(x: (1 - w) / 2, y: (1 - h) / 2, width: w, height: h)
     }
 
-    /// 命中检测：判断点 `p` 是否落在给定矩形的八向控制柄上
-    public static func hitHandle(at p: CGPoint, in rect: CGRect, tolerance: CGFloat = 7) -> ResizeHandle? {
+    /// 命中检测：判断点 `p` 是否落在给定矩形（含圆角弧线位置）的八向控制柄上
+    public static func hitHandle(at p: CGPoint, in rect: CGRect, tolerance: CGFloat = 7, cornerRadius: CGFloat = 0) -> ResizeHandle? {
         for handle in ResizeHandle.allCases {
-            let c = handle.point(in: rect)
+            let c = handle.point(in: rect, cornerRadius: cornerRadius)
             if hypot(p.x - c.x, p.y - c.y) <= tolerance {
                 return handle
             }

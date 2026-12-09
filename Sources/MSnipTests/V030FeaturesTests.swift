@@ -161,6 +161,28 @@ func testV030Features() {
     ])
     check(splitCols.count == 2, "同行大间距独立按钮应拆分为 2 个独立翻译块")
 
+    // 列表编号（4. / #32）与无空格项目符号（•内容）不得误并入上一段，且合并后绝不跨越覆盖中间段落
+    let listBlocks = OCRParagraphGrouper.group([
+        OCRLineObservation(box: CGRect(x: 0.03, y: 0.80, width: 0.70, height: 0.025), text: "•最新进展：作者刚回复了复测数据"),
+        OCRLineObservation(box: CGRect(x: 0.03, y: 0.76, width: 0.65, height: 0.025), text: "#32 截图圆角不能设置默认配置"),
+        OCRLineObservation(box: CGRect(x: 0.03, y: 0.72, width: 0.65, height: 0.025), text: "4. #30 建议增加晾衣架模式")
+    ])
+    check(listBlocks.count == 3, "不同编号/项目符号/工单头应保持各自独立段落，实际=\(listBlocks.count)")
+    let bridgeBlocked = OCRParagraphGrouper.group([
+        OCRLineObservation(box: CGRect(x: 0.03, y: 0.80, width: 0.70, height: 0.025), text: "First paragraph line"),
+        OCRLineObservation(box: CGRect(x: 0.03, y: 0.765, width: 0.70, height: 0.025), text: "• Bullet separating two lines"),
+        OCRLineObservation(box: CGRect(x: 0.03, y: 0.73, width: 0.70, height: 0.025), text: "continuation below bullet")
+    ])
+    check(bridgeBlocked.count == 2 && bridgeBlocked[1].text.contains("Bullet"),
+          "续行不应跨越中间独立条目并入更上方段落导致包围盒重叠: \(bridgeBlocked.map(\.text))")
+    // 竖长截图里的中文段首空两格（900px 宽栏、16px 字，缩进约 0.036）：首行与后续行仍是同一段
+    let indented = OCRParagraphGrouper.group([
+        OCRLineObservation(box: CGRect(x: 0.086, y: 0.800, width: 0.86, height: 0.008), text: "段首空两格的第一行正文内容"),
+        OCRLineObservation(box: CGRect(x: 0.050, y: 0.788, width: 0.90, height: 0.008), text: "第二行顶格接着写下去的正文内容"),
+        OCRLineObservation(box: CGRect(x: 0.050, y: 0.776, width: 0.60, height: 0.008), text: "第三行收尾。")
+    ])
+    check(indented.count == 1, "段首缩进两字的中文段落不应被拆开，实际=\(indented.map(\.text))")
+
     // 5) ScrollStitcher：撤回上一段、尾部裁剪与横向向右长截图
     let tallCanvas = makeTexturedStripCanvas(width: 240, height: 500)
     let vStitcher = ScrollStitcher(axis: .vertical)

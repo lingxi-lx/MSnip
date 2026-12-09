@@ -6,7 +6,7 @@ import MSnipCore
 
 /// 覆盖层极速单字母快捷键与鼠标右键取消路由（物理键码优先，中文输入法与大写锁定下同样零延迟生效）
 extension OverlayView {
-    private var isEditingAnyInput: Bool { isEditingText || watermarkPanel.isEditingInput }
+    private var isEditingAnyInput: Bool { isEditingText || watermarkPanel.isEditingInput || cornerSlider.isEditingInput }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !isEditingAnyInput else { return super.performKeyEquivalent(with: event) }
@@ -264,6 +264,7 @@ extension OverlayView {
     /// Esc 与鼠标右键共用的统一逐层回退逻辑：
     /// 临时输入/弹出态 → 进行中的拖拽 → 选中标注 → 当前工具 → 已锁定选框 → 退出截图（直接退出统一走 `Q` / `✕`）。
     private func handleStepBack(pointerLocation: CGPoint? = nil) {
+        doubleClickCopyGuard.reset()
         shiftTapCandidate = false
         if isEditingText { cancelTextEditing(); return }
         if isSaveMenuVisible { isSaveMenuVisible = false; updateToolbarLayout(); return }
@@ -279,7 +280,7 @@ extension OverlayView {
         if activeTool != nil { activeTool = nil; updateToolbarLayout(); return }
         if selection != nil {
             draftAnnotation = nil
-            cornerRadiusRatio = 0
+            cornerRadiusRatio = isRecordingMode ? 0 : rememberedCornerRadiusRatio
             activeWatermarkStyle = .none
             doc = AnnotationDocument(); selection = nil
             if let pt = pointerLocation { lastMousePoint = pt }
@@ -371,7 +372,8 @@ extension OverlayView {
                         CollageOverlaysRenderer.drawWatermark(
                             text: wmText, style: exportWMStyle,
                             canvasRect: CGRect(x: 0, y: 0, width: CGFloat(translated.width) / s, height: CGFloat(translated.height) / s),
-                            isDarkBg: isDark, opacity: watermarkConfig.opacity, sizeScale: watermarkConfig.sizeScale, ctx: ctx
+                            isDarkBg: isDark, opacity: watermarkConfig.opacity, sizeScale: watermarkConfig.sizeScale,
+                            cornerRadius: cornerRadiusPt, ctx: ctx
                         )
                         ctx.restoreGState()
                     }

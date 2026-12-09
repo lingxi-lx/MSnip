@@ -204,6 +204,9 @@ public enum AnnotationRenderer {
         if watermarkStyle != .none {
             let isDark = watermarkIsDarkBg ?? CaptureWatermarkConfig.estimateIsDark(sampler: sampler, selection: selection, scale: imageScale)
             let logicalRect = CGRect(x: 0, y: 0, width: CGFloat(outW) / max(1.0, imageScale), height: CGFloat(outH) / max(1.0, imageScale))
+            let effectiveCornerPt: CGFloat = backdropStyle == .none
+                ? cornerRadiusPt
+                : (cornerRadiusPt > 0.5 ? cornerRadiusPt : 12.0)
             ctx.saveGState()
             ctx.scaleBy(x: max(1.0, imageScale), y: max(1.0, imageScale))
             CollageOverlaysRenderer.drawWatermark(
@@ -213,6 +216,7 @@ public enum AnnotationRenderer {
                 isDarkBg: isDark,
                 opacity: watermarkOpacity,
                 sizeScale: watermarkSizeScale,
+                cornerRadius: effectiveCornerPt,
                 ctx: ctx
             )
             ctx.restoreGState()

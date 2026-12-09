@@ -365,15 +365,26 @@ public enum OCRParagraphGrouper {
                 let hRatio = max(b.avgH, line.box.height) / max(0.002, min(b.avgH, line.box.height))
                 guard hRatio <= 1.38 else { continue }
 
-                // 水平区间重叠且左边界基本对齐（防止跨栏合并或居中按钮误合）
+                // 水平区间重叠且左边界基本对齐（同时校验首行与上一行，防止跨栏或不同缩进层级误合）
                 let hOverlap = min(b.box.maxX, line.box.maxX) - max(b.box.minX, line.box.minX)
                 guard hOverlap > min(b.box.width, line.box.width) * 0.32 else { continue }
-                let leftDiff = abs(b.box.minX - line.box.minX)
-                guard leftDiff <= max(0.045, avgH * 2.2) else { continue }
+                // 阈值沿用 0.045 / 2.2 倍行高：中文段首空两格时第二行比首行左移约两个字宽，收得更紧会把首行切成单独一段
+                let maxLeftDrift = max(0.045, avgH * 2.2)
+                guard abs(b.box.minX - line.box.minX) <= maxLeftDrift,
+                      abs(b.lastBox.minX - line.box.minX) <= maxLeftDrift else { continue }
 
-                // 列表/标题前缀或上行短尾句号换段
+                // 列表/编号/标题前缀或上行短尾句号换段
                 if isListPrefix(line.text) { continue }
                 if b.lastBox.width < b.box.width * 0.72 && endsWithStop(b.text) { continue }
+
+                // 合并后包围盒不得跨越并覆盖已存在的其他独立段落块
+                let candidateBox = b.box.union(line.box)
+                let overlapsOther = blocks.indices.contains { j in
+                    guard j != idx else { return false }
+                    let inter = candidateBox.intersection(blocks[j].box)
+                    return !inter.isNull && inter.width > 0.002 && inter.height > 0.002
+                }
+                if overlapsOther { continue }
 
                 matchIdx = idx
                 break
@@ -413,7 +424,21 @@ public enum OCRParagraphGrouper {
     }
 
     private static func isListPrefix(_ s: String) -> Bool {
-        ["- ", "* ", "• ", "· ", "# ", "## ", "1.", "2.", "3.", "①", "②", "③"].contains(where: { s.hasPrefix($0) })
+        let prefixes = ["- ", "* ", "> ", "•", "·", "◦", "▪", "▸", "‣", "✓", "✗", "# ", "## ", "### ", "①", "②", "③", "④", "⑤"]
+        if prefixes.contains(where: { s.hasPrefix($0) }) { return true }
+        // 识别所有编号列表项（如 `1.` / `4.` / `12)` / `3、`）及 `#31` 类工单/条目头
+        var i = s.startIndex
+        if i < s.endIndex, s[i] == "#" {
+            let next = s.index(after: i)
+            if next < s.endIndex, s[next].isASCII, s[next].isNumber { return true }
+        }
+        var digits = 0
+        while i < s.endIndex, digits < 3, s[i].isASCII, s[i].isNumber {
+            digits += 1
+            i = s.index(after: i)
+        }
+        if digits > 0, i < s.endIndex, ".、)）".contains(s[i]) { return true }
+        return false
     }
 }
 

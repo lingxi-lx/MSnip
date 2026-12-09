@@ -166,10 +166,20 @@ extension OCRResultController {
         }
         setStatusBadge(L("正在离线识别…"), color: MSnipUITheme.inkSecondary)
         relayoutContent()
-        VisionTextExtractor.recognizeAsync(from: image, exactCodeMode: exactCodeMode) { [weak self] output in
-            guard let self, self.requestToken == token else { return }
+        // 主 Vision 识字与左侧实况文本完全解耦：右栏原文秒出，不再被 VisionKit / mediaanalysisd 偶发卡顿拖死
+        let exact = exactCodeMode
+        attachLiveTextOnly(for: image, token: token)
+        visionOCRTask = Task { @MainActor [weak self] in
+            let output = await VisionTextExtractor.recognizeTextOnlyOffMain(cgImage: image, exactCodeMode: exact)
+            guard let self, !Task.isCancelled, self.requestToken == token else { return }
             self.applyRecognitionOutput(output)
-            self.liveImageView?.applyPrecomputedAnalysis(output.liveAnalysisObject, highlightBlocks: false)
+            // 主 Vision 没认出字（艺术字、竖排海报）时用实况文本补位。左图的实况文本与主识字谁先回来不确定，
+            // 所以这里在主识字之后再单独分析一次，只走这条少见的空结果路径
+            guard output.preservedText.isEmpty else { return }
+            let live = await VisionTextExtractor.analyzeLiveTextOverlay(cgImage: image)
+            guard !Task.isCancelled, self.requestToken == token,
+                  let fallback = VisionTextExtractor.fallbackOutput(from: live, existingQR: output.qrPayloads) else { return }
+            self.applyRecognitionOutput(fallback)
         }
     }
 

@@ -42,6 +42,8 @@ struct AppConfig: Codable {
     var topShelfTriggerMode: TopShelfTriggerMode = .topEdgeHover
     var showQuickAccessOverlay: Bool = true
     var quickAccessMode: QuickAccessDisplayMode = .saveAndCapture
+    var toastDurationSeconds: Double = ToastDurationPolicy.defaultSeconds
+    var captureHistoryLimit: Int = CaptureHistoryLimitPolicy.defaultLimit
     var collageOptions: CollageOptions = CollageOptions()
 
     private enum CodingKeys: String, CodingKey {
@@ -54,7 +56,7 @@ struct AppConfig: Codable {
         case exportImageFormat, exportAt1xScale, appearanceMode, terminalPasteAdaptEnabled
         case filenameTemplate, soundFeedbackEnabled, backdropAspectRatio, backdropWatermark, captureWatermark
         case pinGlowStrength, topShelfHoverEnabled, topShelfTriggerMode
-        case showQuickAccessOverlay, quickAccessMode, collageOptions
+        case showQuickAccessOverlay, quickAccessMode, toastDurationSeconds, captureHistoryLimit, collageOptions
     }
 
     init() {}
@@ -119,6 +121,8 @@ struct AppConfig: Codable {
         quickAccessMode = value(QuickAccessDisplayMode.self, .quickAccessMode)
             ?? (legacyQuickAccess ? .saveAndCapture : .off)
         showQuickAccessOverlay = (quickAccessMode != .off)
+        toastDurationSeconds = ToastDurationPolicy.clamped(value(Double.self, .toastDurationSeconds) ?? ToastDurationPolicy.defaultSeconds)
+        captureHistoryLimit = CaptureHistoryLimitPolicy.clamped(value(Int.self, .captureHistoryLimit) ?? CaptureHistoryLimitPolicy.defaultLimit)
         collageOptions = value(CollageOptions.self, .collageOptions) ?? CollageOptions()
         if let savedWM = value(CaptureWatermarkConfig.self, .captureWatermark) {
             captureWatermark = savedWM
@@ -167,6 +171,8 @@ struct AppConfig: Codable {
         try c.encode(topShelfTriggerMode, forKey: .topShelfTriggerMode)
         try c.encode(quickAccessMode != .off, forKey: .showQuickAccessOverlay)
         try c.encode(quickAccessMode, forKey: .quickAccessMode)
+        try c.encode(ToastDurationPolicy.clamped(toastDurationSeconds), forKey: .toastDurationSeconds)
+        try c.encode(CaptureHistoryLimitPolicy.clamped(captureHistoryLimit), forKey: .captureHistoryLimit)
         try c.encode(collageOptions, forKey: .collageOptions)
     }
 

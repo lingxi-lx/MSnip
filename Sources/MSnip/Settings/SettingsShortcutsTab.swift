@@ -606,11 +606,11 @@ extension TranslationSettingsWindow {
                     : L("按下后激活了前台应用「%@」。可在「%@」中关闭该键，或在 MSnip 改用其他组合键。", appName, appName)
                 let entry = LiveProbeLogEntry(timeText: now, title: L("🎯 实测命中：由「%@」占用", appName), detail: detail, color: GeekTheme.danger, symbol: "exclamationmark.triangle.fill")
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)
-                ToastHUD.show(message: L("🎯 实测命中：该快捷键由「%@」占用", appName), subtitle: viaWindow ? L("触发了「%@」浮层窗口", appName) : L("激活了「%@」", appName))
+                ToastHUD.show(message: L("🎯 实测命中：该快捷键由「%@」占用", appName), subtitle: viaWindow ? L("触发了「%@」浮层窗口", appName) : L("激活了「%@」", appName), essential: true)
             case .localKeyConflict(let combo, let hit):
                 let entry = LiveProbeLogEntry(timeText: now, title: L("⚠ %@ 存在系统或通用冲突", combo.displayString), detail: hit.detailMessage, color: GeekTheme.amber, symbol: "exclamationmark.triangle")
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)
-                ToastHUD.show(message: L("⚠ %@ 存在冲突", combo.displayString), subtitle: hit.detailMessage)
+                ToastHUD.show(message: L("⚠ %@ 存在冲突", combo.displayString), subtitle: hit.detailMessage, essential: true)
             case .localKeyClean(let combo):
                 let cleared = HotKeyConflictScanner.dismissMatchingDefaultHints(for: combo, in: self.shortcutAudit.snapshot)
                 if cleared > 0 {
@@ -622,7 +622,7 @@ extension TranslationSettingsWindow {
                     : L("未触发任何后台应用，且与 macOS 系统热键及通用快捷键均无冲突。")
                 let entry = LiveProbeLogEntry(timeText: now, title: L("✓ 实测通过：%@ 可放心使用", combo.displayString), detail: detail, color: GeekTheme.emerald, symbol: "checkmark.shield.fill")
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)
-                ToastHUD.show(message: L("✓ 实测通过：%@ 未被其他应用占用", combo.displayString))
+                ToastHUD.show(message: L("✓ 实测通过：%@ 未被其他应用占用", combo.displayString), essential: true)
             case .timedOut:
                 let entry = LiveProbeLogEntry(timeText: now, title: L("监听已超时（10 秒内未捕获响应）"), detail: L("若刚按了某快捷键却毫无反应，可能是被无窗口的静默系统热键拦截；可点上方「开始按键实测」重试。"), color: GeekTheme.inkSecondary, symbol: "clock")
                 HotKeyConflictPopover.shared.finishProbing(entry: entry)

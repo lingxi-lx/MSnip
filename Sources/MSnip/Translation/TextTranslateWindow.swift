@@ -213,8 +213,12 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         }
         updatePasteBackButtonVisibility()
 
-        if !win.isVisible {
-            let frame = resolveInitialFrame(near: anchorPoint ?? NSEvent.mouseLocation, minSize: win.minSize)
+        let targetPoint = anchorPoint ?? NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(targetPoint) }) ?? NSScreen.main ?? NSScreen.screens.first
+        let shouldReposition = !win.isVisible
+            || (targetScreen.map { WindowPlacementGeometry.repositionVisibleFrame(win.frame, onto: $0.visibleFrame) != nil } ?? false)
+        if shouldReposition {
+            let frame = resolveInitialFrame(near: targetPoint, minSize: win.minSize)
             isProgrammaticResize = true
             win.setFrame(frame, display: true)
             isProgrammaticResize = false

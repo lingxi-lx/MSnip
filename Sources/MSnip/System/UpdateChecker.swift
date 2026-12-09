@@ -169,7 +169,7 @@ final class UpdateChecker {
         }
         guard !isResolvingBeforeInstall else { return }
         isResolvingBeforeInstall = true
-        ToastHUD.show(message: L("正在检查更新…"))
+        ToastHUD.show(message: L("正在检查更新…"), essential: true)
         check(userInitiated: true) { [weak self] outcome in
             guard let self else { return }
             self.isResolvingBeforeInstall = false
@@ -177,12 +177,12 @@ final class UpdateChecker {
             case .available(let latest):
                 self.executeUpdate(for: latest)
             case .upToDate:
-                ToastHUD.show(message: L("✓ 已是最新版本（%@）", self.currentVersion ?? "-"))
+                ToastHUD.show(message: L("✓ 已是最新版本（%@）", self.currentVersion ?? "-"), essential: true)
             case .failed:
                 if let fallback {
                     self.executeUpdate(for: fallback)
                 } else {
-                    ToastHUD.show(message: L("检查更新失败，请检查网络后重试"))
+                    ToastHUD.show(message: L("检查更新失败，请检查网络后重试"), essential: true)
                 }
             }
         }
@@ -194,7 +194,7 @@ final class UpdateChecker {
             return
         }
         guard canInstallInPlace(for: release) else {
-            ToastHUD.show(message: L("当前安装位置无法自动覆盖，已打开发布页"))
+            ToastHUD.show(message: L("当前安装位置无法自动覆盖，已打开发布页"), essential: true)
             openReleasePage(for: release)
             return
         }
@@ -205,7 +205,7 @@ final class UpdateChecker {
     func openReleasePage(for release: ReleaseInfo? = nil) {
         if Self.installedViaHomebrew {
             ClipboardAndSave.copyText(Self.homebrewUpgradeCommand)
-            ToastHUD.show(message: L("已复制更新命令，粘贴到终端运行"), subtitle: Self.homebrewUpgradeCommand)
+            ToastHUD.show(message: L("已复制更新命令，粘贴到终端运行"), subtitle: Self.homebrewUpgradeCommand, essential: true)
             NSWorkspace.shared.open(UpdateCheck.releasesPage)
             return
         }
@@ -298,7 +298,7 @@ final class UpdateChecker {
                 MSnipLog.info(.app, "In-app update installed: \(release.version)")
                 self?.clearCachedRelease()
                 self?.setAvailable(nil)
-                ToastHUD.show(message: L("✓ 更新已就绪，正在重启 MSnip…"))
+                ToastHUD.show(message: L("✓ 更新已就绪，正在重启 MSnip…"), essential: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                     MSnipRelauncher.relaunch()
                 }
@@ -308,7 +308,8 @@ final class UpdateChecker {
                 MSnipLog.warning(.app, "In-app update failed: \(tag)")
                 ToastHUD.show(
                     message: L("自动更新失败：%@", reason),
-                    actionTitle: L("打开发布页 ›")
+                    actionTitle: L("打开发布页 ›"),
+                    essential: true
                 ) { [weak self] in self?.openReleasePage() }
             }
         }

@@ -47,6 +47,7 @@ enum InputReplacementService {
             ToastHUD.show(
                 message: InputReplacementFailure.missingAccessibility.userMessage,
                 actionTitle: L("前往开启 ›"),
+                essential: true,
                 onAction: onRequestAccessibility
             )
             return
@@ -55,13 +56,13 @@ enum InputReplacementService {
         let frontApp = SelectionTextGrabber.currentExternalFrontmostApp() ?? preferredFrontApp
         guard let frontApp, !frontApp.isTerminated,
               frontApp.bundleIdentifier != Bundle.main.bundleIdentifier else {
-            ToastHUD.show(message: InputReplacementFailure.readOnlyField.userMessage)
+            ToastHUD.show(message: InputReplacementFailure.readOnlyField.userMessage, essential: true)
             return
         }
 
         if TextTranslationPipeline.isSensitiveBundleID(frontApp.bundleIdentifier) {
             MSnipLog.info(.translation, "Translate & Replace skipped for sensitive app")
-            ToastHUD.show(message: InputReplacementFailure.sensitiveApp.userMessage)
+            ToastHUD.show(message: InputReplacementFailure.sensitiveApp.userMessage, essential: true)
             return
         }
 
@@ -115,6 +116,7 @@ enum InputReplacementService {
         let pending = ToastHUD.showPending(message: L("正在翻译并替换…"), actionTitle: L("取消")) {
             cancelActive()
         }
+        defer { pending.dismiss() }
         let targetLang = TranslationService.shared.settings.targetLang
         let res: TranslationService.RunResult
         do {
@@ -200,7 +202,7 @@ enum InputReplacementService {
 
     private static func showFailure(_ failure: InputReplacementFailure) {
         MSnipLog.info(.translation, "Translate & Replace stopped: \(failure.logTag)")
-        ToastHUD.show(message: failure.userMessage)
+        ToastHUD.show(message: failure.userMessage, essential: true)
     }
 
     // MARK: - Cross-Process AX Read (Native Range + Chromium/WebKit TextMarkers)

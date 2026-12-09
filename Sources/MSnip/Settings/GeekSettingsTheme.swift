@@ -182,9 +182,11 @@ final class GeekSettingsWindowPanel: NSWindow {
            let activeField = editor.delegate as? NSTextField {
             let hit = contentView?.hitTest(event.locationInWindow)
             let activeBox = activeField.superview as? GeekInputBox
+            let activeStepper = activeField.superview as? GeekNumericStepper
             let insideActive = hit != nil && (
                 hit!.isDescendant(of: activeField)
                 || (activeBox != nil && hit!.isDescendant(of: activeBox!))
+                || (activeStepper?.isPointInCenterArea(event.locationInWindow) == true)
             )
             if !insideActive {
                 makeFirstResponder(nil)

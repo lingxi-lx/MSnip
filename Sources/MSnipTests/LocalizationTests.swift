@@ -65,7 +65,9 @@ func testLocalization() {
     // 4) Toast 语气判断同时认中英文措辞
     check(MessageTone.classify("保存图片失败") == .warning && MessageTone.classify("Failed to save the image") == .warning, "失败提示应为警告")
     check(MessageTone.classify("请先框选需要识别文字的区域") == .warning && MessageTone.classify("Select an area first") == .warning, "「请先」类提示应为警告")
-    check(MessageTone.classify("当前桌面暂无贴图") == .neutral || MessageTone.classify("当前桌面暂无贴图") == .warning, "暂无类提示不应显示为成功")
+    check(MessageTone.classify("当前桌面暂无贴图") == .warning, "暂无类提示应归类为警告")
+    check(MessageTone.classify("选区内未检测到可识别文字或二维码") == .warning, "句中含「未检测」的提示应归类为警告")
+    check(MessageTone.classify("读不到选中的文字") == .warning, "「读不到」提示应归类为警告")
     check(MessageTone.classify("No text or QR code found in the selection") == .warning, "英文「No …」提示应为警告")
     check(MessageTone.classify("已复制贴图图像") == .success && MessageTone.classify("Copied the pinned image") == .success, "完成类提示应为成功")
     check(MessageTone.classify("Extracting text offline…") == .neutral && MessageTone.classify("正在离线识字…") == .neutral, "进行中提示应为中性")

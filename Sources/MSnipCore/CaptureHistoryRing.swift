@@ -30,13 +30,101 @@ public struct CaptureHistoryEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// 历史截图保留数量规则与解析（纯逻辑，可单测）
+public enum CaptureHistoryLimitPolicy {
+    public static let defaultLimit = 15
+    public static let validRange = 0...200
+    public static let stepSize = 5
+
+    public static func clamped(_ value: Int) -> Int {
+        min(validRange.upperBound, max(validRange.lowerBound, value))
+    }
+
+    public static func stepped(from value: Int, delta: Int) -> Int {
+        clamped(clamped(value) + delta * stepSize)
+    }
+
+    /// 空串视为 0（不保留历史）；非法字符保留原值
+    public static func parse(_ raw: String, fallback: Int) -> Int {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return 0 }
+        guard let parsed = Int(trimmed) else { return clamped(fallback) }
+        return clamped(parsed)
+    }
+}
+
+/// 底部悬浮轻提示停留时间规则与解析（单位秒，0 表示静音常规轻提示）
+public enum ToastDurationPolicy {
+    public static let defaultSeconds: Double = 2.0
+    public static let validRange: ClosedRange<Double> = 0.0...30.0
+
+    public static func clamped(_ seconds: Double) -> Double {
+        guard seconds.isFinite else { return defaultSeconds }
+        let bounded = min(validRange.upperBound, max(validRange.lowerBound, seconds))
+        let rounded = (bounded * 10.0).rounded() / 10.0
+        return rounded < 0.05 ? 0.0 : rounded
+    }
+
+    /// 5 秒以内按 0.5 秒步进，5 秒以上按 1 秒步进（双向严格对称）
+    public static func stepped(from seconds: Double, delta: Int) -> Double {
+        var cur = clamped(seconds)
+        guard delta != 0 else { return cur }
+        let dir = delta > 0 ? 1 : -1
+        for _ in 0..<abs(delta) {
+            let inc: Double = (dir > 0) ? (cur < 5.0 - 0.001 ? 0.5 : 1.0) : (cur <= 5.0 + 0.001 ? 0.5 : 1.0)
+            cur = clamped(cur + Double(dir) * inc)
+        }
+        return cur
+    }
+
+    /// 空串视为 0（关闭）；非法文本保留原值
+    public static func parse(_ raw: String, fallback: Double) -> Double {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "s", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "秒", with: "")
+            .trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return 0.0 }
+        guard let parsed = Double(trimmed), parsed.isFinite else { return clamped(fallback) }
+        return clamped(parsed)
+    }
+
+    public static func formatInput(_ seconds: Double) -> String {
+        let c = clamped(seconds)
+        if c <= 0 { return "0" }
+        let whole = c.rounded()
+        if abs(c - whole) < 0.01 { return "\(Int(whole))" }
+        return String(format: "%.1f", c)
+    }
+
+    /// 计算实际停留时长：0 返回 nil（静音常规通知）；`keepWhenMuted` 为真（异常/报错/权限/关键交互）时仍保留停留；
+    /// 带交互按钮的通知适当延长至 2 倍（封顶 12 秒）
+    public static func resolvedHoldSeconds(configured: Double, isInteractive: Bool, keepWhenMuted: Bool = false) -> Double? {
+        let base = clamped(configured)
+        if base <= 0 {
+            guard keepWhenMuted else { return nil }
+            return isInteractive ? 5.0 : 2.3
+        }
+        return isInteractive ? max(base, min(base * 2.0, 12.0)) : base
+    }
+
+    /// 耗时任务进行中提示的延迟弹出秒数：常规提示开启时立即弹出（0）；关闭时延迟 0.8 秒，
+    /// 避免离线识字/翻译等毫秒级任务闪现，真正耗时的任务仍显示交互卡以支持取消或切换双栏
+    public static func pendingDelaySeconds(configured: Double) -> Double {
+        clamped(configured) > 0 ? 0.0 : 0.8
+    }
+}
+
 /// 磁盘持久化的线程安全最近截图环形历史库：
 /// - 异步后台编码落盘，主线程 `record()` 亚毫秒返回；
 /// - 预烘焙 `212×124 px` 紧凑卡片缩略图供菜单栏与顶部暂存架零阻塞共用（不常驻全尺寸原图、不阻塞主线程等待 PNG 落盘）。
 public final class CaptureHistoryRing: @unchecked Sendable {
     private static let ioQueue = DispatchQueue(label: "top.xy.msnip.history.io", qos: .utility)
 
-    public let maxCount: Int
+    private var _maxCount: Int
+    public var maxCount: Int {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return _maxCount
+    }
     public let directoryURL: URL
     private let indexURL: URL
 
@@ -55,13 +143,49 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         entries.filter { !$0.isCollage }
     }
 
-    public init(directoryURL: URL? = nil, maxCount: Int = 15) {
-        self.maxCount = max(1, maxCount)
+    public init(directoryURL: URL? = nil, maxCount: Int = CaptureHistoryLimitPolicy.defaultLimit) {
+        self._maxCount = CaptureHistoryLimitPolicy.clamped(maxCount)
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         self.directoryURL = directoryURL ?? base.appendingPathComponent("top.xy.msnip/History", isDirectory: true)
         self.indexURL = self.directoryURL.appendingPathComponent("index.json")
         try? FileManager.default.createDirectory(at: self.directoryURL, withIntermediateDirectories: true)
         loadIndex()
+    }
+
+    /// 动态调整历史截图保留上限（0 表示关闭历史并立即清空；调小时同步裁剪超出上限的最旧条目并清理磁盘文件）
+    public func updateMaxCount(_ newMax: Int) {
+        let clamped = CaptureHistoryLimitPolicy.clamped(newMax)
+        if clamped == 0 {
+            stateLock.lock(); _maxCount = 0; stateLock.unlock()
+            clearAll()
+            return
+        }
+        var evictedList: [CaptureHistoryEntry] = []
+        let snapshotEntries: [CaptureHistoryEntry]
+        stateLock.lock()
+        _maxCount = clamped
+        while _entries.count > _maxCount {
+            let evicted = _entries.removeLast()
+            evictedList.append(evicted)
+            inFlightImages.removeValue(forKey: evicted.id)
+            thumbCache.removeValue(forKey: evicted.id)
+            menuIconCache.removeValue(forKey: evicted.id)
+        }
+        snapshotEntries = _entries
+        stateLock.unlock()
+
+        guard !evictedList.isEmpty else { return }
+        let dirURL = directoryURL, idxURL = indexURL
+        Self.ioQueue.async {
+            let fm = FileManager.default
+            for evicted in evictedList {
+                try? fm.removeItem(at: dirURL.appendingPathComponent(evicted.fileName))
+                try? fm.removeItem(at: dirURL.appendingPathComponent(evicted.thumbFileName))
+            }
+            if let data = try? JSONEncoder().encode(snapshotEntries) {
+                try? data.write(to: idxURL, options: .atomic)
+            }
+        }
     }
 
     /// 菜单栏展开时按需后台预热 56×36 轻量菜单图标（绝不在冷启动期解码 212×124 大缩略图，零冷启动 CG Raster 常驻）
@@ -86,7 +210,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
 
     @discardableResult
     public func record(cgImage: CGImage, scaleFactor: CGFloat, date: Date = Date(), isCollage: Bool = false) -> CaptureHistoryEntry? {
-        guard cgImage.width > 0, cgImage.height > 0 else { return nil }
+        guard cgImage.width > 0, cgImage.height > 0, maxCount > 0 else { return nil }
         let id = UUID(), normScale = max(1.0, scaleFactor)
         let entry = CaptureHistoryEntry(
             id: id, createdAt: date, pixelWidth: cgImage.width, pixelHeight: cgImage.height,
@@ -99,11 +223,12 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         let snapshotEntries: [CaptureHistoryEntry]
 
         stateLock.lock()
+        guard _maxCount > 0 else { stateLock.unlock(); return nil }
         inFlightImages[id] = cgImage
         if let thumbCG { thumbCache[id] = thumbCG }
         if let menuNS { menuIconCache[id] = menuNS }
         _entries.insert(entry, at: 0)
-        while _entries.count > maxCount {
+        while _entries.count > _maxCount {
             let evicted = _entries.removeLast()
             evictedList.append(evicted)
             inFlightImages.removeValue(forKey: evicted.id)
@@ -330,6 +455,26 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         guard let data = try? Data(contentsOf: indexURL),
               let decoded = try? JSONDecoder().decode([CaptureHistoryEntry].self, from: data) else { return }
         let valid = decoded.filter { FileManager.default.fileExists(atPath: directoryURL.appendingPathComponent($0.fileName).path) }
-        stateLock.lock(); _entries = valid; stateLock.unlock()
+        stateLock.lock()
+        let limit = _maxCount
+        let kept = Array(valid.prefix(limit))
+        let excess = valid.count > limit ? Array(valid.dropFirst(limit)) : []
+        _entries = kept
+        stateLock.unlock()
+        if !excess.isEmpty {
+            let dirURL = directoryURL, idxURL = indexURL
+            Self.ioQueue.async {
+                let fm = FileManager.default
+                for item in excess {
+                    try? fm.removeItem(at: dirURL.appendingPathComponent(item.fileName))
+                    try? fm.removeItem(at: dirURL.appendingPathComponent(item.thumbFileName))
+                }
+                if kept.isEmpty {
+                    try? fm.removeItem(at: idxURL)
+                } else if let encoded = try? JSONEncoder().encode(kept) {
+                    try? encoded.write(to: idxURL, options: .atomic)
+                }
+            }
+        }
     }
 }

@@ -155,6 +155,10 @@ final class TranslationSettingsWindow: NSObject, NSWindowDelegate, NSTableViewDa
         if let win = window, win.isVisible || win.isMiniaturized {
             if let tab, activeTab != tab { switchTab(tab) }
             if win.isMiniaturized { win.deminiaturize(nil) }
+            if let vf = MSnipUITheme.activeScreen?.visibleFrame,
+               let moved = WindowPlacementGeometry.repositionVisibleFrame(win.frame, onto: vf) {
+                win.setFrame(moved, display: true)
+            }
             beginShowingAutoCloseGrace()
             NSApp.activate(ignoringOtherApps: true)
             win.makeKeyAndOrderFront(nil)

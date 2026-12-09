@@ -1833,3 +1833,17 @@
 "拖拽或滚轮调节水印大小（1–100）" = "Drag or scroll to adjust watermark size (1–100)";
 "拖拽或滚轮调节水印透明度" = "Drag or scroll to adjust watermark opacity";
 "输入水印文字（默认 MSnip）" = "Watermark text (default: MSnip)";
+/* 通知停留时间与历史截图保留数量 */
+"保留历史截图数量" = "Capture history limit";
+"最多保留的历史截图张数（0–200），设为 0 不保留并清空" = "Max recent captures kept in history (0–200); set to 0 to disable and clear";
+"张" = "items";
+"输入 0–200，回车或失焦保存" = "Enter 0–200; press Return or click away to save";
+"减少历史截图数量" = "Decrease capture history limit";
+"增加历史截图数量" = "Increase capture history limit";
+"通知停留时间" = "Notification duration";
+"底部轻提示停留秒数（0–30），设为 0 仅静音日常提示，错误与权限提醒仍保留" = "Bottom toast duration (0–30s); set to 0 to mute routine toasts while keeping errors and alerts";
+"秒" = "sec";
+"输入 0–30（支持小数如 1.5），回车或失焦保存" = "Enter 0–30 (decimals like 1.5 allowed); press Return or click away to save";
+"减少通知停留时间" = "Decrease notification duration";
+"增加通知停留时间" = "Increase notification duration";
+"已关闭历史截图保留，无法暂存图片" = "Capture history is off; can't add image to Shelf";

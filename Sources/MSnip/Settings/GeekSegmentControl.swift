@@ -298,3 +298,198 @@ private final class GeekSegmentLabelsView: NSView {
         ctx.restoreGState()
     }
 }
+
+// MARK: - 一体化数值步进输入框（− | 数值 单位 | +）
+
+/// 极客设置页一体化步进输入框：左右 `−` / `+` 按钮区、中间可编辑等宽数值与内置单位融为单个圆角胶囊，
+/// 支持鼠标悬停分区高亮、键盘 `↑/↓` 步进、聚焦蓝边反馈与边界禁用态。
+final class GeekNumericStepper: NSView {
+    static let wingWidth: CGFloat = 28
+
+    let field: NSTextField
+    let unit: String
+    let minusLabel: String
+    let plusLabel: String
+    var canDecrement: Bool = true { didSet { if oldValue != canDecrement { needsDisplay = true; window?.invalidateCursorRects(for: self) } } }
+    var canIncrement: Bool = true { didSet { if oldValue != canIncrement { needsDisplay = true; window?.invalidateCursorRects(for: self) } } }
+    var onStep: ((Int) -> Void)?
+
+    private var hoveredWing: Int = 0 { didSet { if oldValue != hoveredWing { needsDisplay = true } } }
+    private var hoveredAny = false { didSet { if oldValue != hoveredAny { needsDisplay = true } } }
+    private var pressedWing: Int = 0 { didSet { if oldValue != pressedWing { needsDisplay = true } } }
+    private var focused = false { didSet { if oldValue != focused { needsDisplay = true } } }
+    private var responderObservation: NSKeyValueObservation?
+    var axButtonsCache: [AnyObject]?
+
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    init(frame: NSRect, unit: String, minusLabel: String, plusLabel: String) {
+        self.field = NSTextField()
+        self.unit = unit
+        self.minusLabel = minusLabel
+        self.plusLabel = plusLabel
+        super.init(frame: frame)
+
+        field.isBordered = false; field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none
+        field.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
+        field.textColor = GeekTheme.inkPrimary
+        field.alignment = .right
+        field.setGeekPlaceholder("0")
+        field.lineBreakMode = .byTruncatingTail
+        field.cell?.isScrollable = true; field.cell?.wraps = false
+        addSubview(field)
+        layoutField()
+    }
+    @available(*, unavailable) required convenience init?(coder: NSCoder) { fatalError() }
+
+    private var fieldMaxX: CGFloat {
+        let wing = Self.wingWidth
+        let centerW = max(40, bounds.width - wing * 2)
+        return floor(wing + (MSnipL10n.usesEnglish ? centerW * 0.43 : centerW * 0.50))
+    }
+
+    private func layoutField() {
+        let wing = Self.wingWidth
+        let fh = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 200, height: 40)).height ?? 17)
+        let fx = wing + 3
+        let fw = max(24, fieldMaxX - fx)
+        // 使用整数点 y：半点坐标（如 6.5）在 1x 屏上进入编辑态时，AppKit _NSKeyboardFocusClipView 会将 bounds.y 错位 2pt 导致文字上跳
+        field.frame = NSRect(x: fx, y: floor((bounds.height - fh) * 0.5), width: fw, height: fh)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutField()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        responderObservation?.invalidate(); responderObservation = nil
+        guard let win = window else { focused = false; return }
+        responderObservation = win.observe(\.firstResponder, options: [.initial, .new]) { [weak self] window, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let editor = window.firstResponder as? NSTextView, (editor.delegate as AnyObject?) === self.field {
+                    self.focused = true
+                } else {
+                    self.focused = (window.firstResponder === self.field)
+                }
+            }
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        field.textColor = GeekTheme.inkPrimary
+        if let ph = field.placeholderAttributedString?.string, !ph.isEmpty { field.setGeekPlaceholder(ph) }
+        needsDisplay = true
+    }
+
+    override func resetCursorRects() {
+        let wing = Self.wingWidth
+        if canDecrement { addCursorRect(NSRect(x: 0, y: 0, width: wing, height: bounds.height), cursor: .pointingHand) }
+        addCursorRect(NSRect(x: wing, y: 0, width: max(0, bounds.width - wing * 2), height: bounds.height), cursor: .iBeam)
+        if canIncrement { addCursorRect(NSRect(x: bounds.width - wing, y: 0, width: wing, height: bounds.height), cursor: .pointingHand) }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil
+        ))
+    }
+
+    func isPointInCenterArea(_ windowPoint: NSPoint) -> Bool {
+        let pt = convert(windowPoint, from: nil)
+        return bounds.contains(pt) && pt.x >= Self.wingWidth && pt.x < bounds.width - Self.wingWidth
+    }
+
+    private func wingAt(_ pt: NSPoint) -> Int {
+        guard bounds.contains(pt) else { return 0 }
+        if pt.x < Self.wingWidth { return -1 }
+        if pt.x >= bounds.width - Self.wingWidth { return 1 }
+        return 0
+    }
+
+    override func mouseEntered(with event: NSEvent) { hoveredAny = true; hoveredWing = wingAt(convert(event.locationInWindow, from: nil)) }
+    override func mouseMoved(with event: NSEvent) { hoveredWing = wingAt(convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { hoveredAny = false; hoveredWing = 0; pressedWing = 0 }
+
+    func triggerStep(_ delta: Int) {
+        guard (delta < 0 && canDecrement) || (delta > 0 && canIncrement) else { return }
+        window?.makeFirstResponder(nil)
+        onStep?(delta)
+        GeekAccessibility.announceValueChange(field)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let w = wingAt(convert(event.locationInWindow, from: nil))
+        if w == -1 {
+            guard canDecrement else { return }
+            pressedWing = -1; triggerStep(-1)
+        } else if w == 1 {
+            guard canIncrement else { return }
+            pressedWing = 1; triggerStep(1)
+        } else {
+            window?.makeFirstResponder(field)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) { pressedWing = 0 }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let wing = Self.wingWidth
+        let outerPath = CGPath(roundedRect: r, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)
+
+        // 1) 统一外阴影 + 中央输入框底色
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 0.6), blur: 1.6, color: GeekTheme.softShadow.cgColor)
+        ctx.setFillColor(GeekTheme.inputBg.cgColor)
+        ctx.addPath(outerPath); ctx.fillPath()
+        ctx.restoreGState()
+
+        // 2) 裁切在统一圆角胶囊内绘制左右 − / + 按钮区、悬停/按下态与细竖分隔线
+        ctx.saveGState()
+        ctx.addPath(outerPath); ctx.clip()
+
+        let leftRect = CGRect(x: 0, y: 0, width: wing, height: bounds.height)
+        let rightRect = CGRect(x: bounds.width - wing, y: 0, width: wing, height: bounds.height)
+
+        let leftFill: NSColor = (pressedWing == -1 && canDecrement) ? GeekTheme.accentSoft
+            : ((hoveredWing == -1 && canDecrement) ? GeekTheme.controlHover : GeekTheme.controlBg)
+        ctx.setFillColor(leftFill.cgColor); ctx.fill(leftRect)
+
+        let rightFill: NSColor = (pressedWing == 1 && canIncrement) ? GeekTheme.accentSoft
+            : ((hoveredWing == 1 && canIncrement) ? GeekTheme.controlHover : GeekTheme.controlBg)
+        ctx.setFillColor(rightFill.cgColor); ctx.fill(rightRect)
+
+        ctx.setFillColor(GeekTheme.border.cgColor)
+        ctx.fill(CGRect(x: wing - 0.5, y: 1, width: 1.0, height: bounds.height - 2))
+        ctx.fill(CGRect(x: bounds.width - wing - 0.5, y: 1, width: 1.0, height: bounds.height - 2))
+        ctx.restoreGState()
+
+        // 3) 符号与内置单位
+        let decAlpha: CGFloat = canDecrement ? ((hoveredWing == -1) ? 1.0 : 0.84) : 0.36
+        let incAlpha: CGFloat = canIncrement ? ((hoveredWing == 1) ? 1.0 : 0.84) : 0.36
+        GeekTheme.drawSymbol("minus", pointSize: 11.0, weight: .semibold, in: leftRect, alpha: decAlpha, tint: canDecrement ? GeekTheme.inkPrimary : GeekTheme.inkMuted)
+        GeekTheme.drawSymbol("plus", pointSize: 11.0, weight: .semibold, in: rightRect, alpha: incAlpha, tint: canIncrement ? GeekTheme.inkPrimary : GeekTheme.inkMuted)
+
+        let unitX = fieldMaxX + (MSnipL10n.usesEnglish ? 4 : 3)
+        let unitRect = CGRect(x: unitX, y: 0, width: max(12, bounds.width - wing - unitX - 2), height: bounds.height)
+        GeekTheme.drawText(unit, in: unitRect, font: .systemFont(ofSize: 11.5, weight: .regular), color: GeekTheme.inkMuted, align: .left)
+
+        // 4) 统一外描边（编辑聚焦时整体亮蓝色边框）
+        ctx.saveGState()
+        let borderCol = focused ? GeekTheme.accent.withAlphaComponent(0.82) : (hoveredAny ? GeekTheme.borderStrong : GeekTheme.border)
+        ctx.setStrokeColor(borderCol.cgColor)
+        ctx.setLineWidth(focused ? 1.25 : 1.0)
+        ctx.addPath(outerPath); ctx.strokePath()
+        ctx.restoreGState()
+    }
+}

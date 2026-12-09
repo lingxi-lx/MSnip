@@ -60,7 +60,9 @@ enum GeekAccessibility {
         var targets: [NSView] = []
         collect(root, labels: &labels, targets: &targets)
         for control in targets {
-            let element: NSView = (control as? GeekInputBox)?.field ?? control
+            let element: NSView = (control as? GeekInputBox)?.field
+                ?? (control as? GeekNumericStepper)?.field
+                ?? control
             guard name(of: element) == nil else { continue }
             // 先只看同一容器里的兄弟标签：动态行把标签和控件放在同一行容器里，而建窗时各动态行都叠在第 0 行，
             // 要等之后的排版才挪开，不能拿来和卡片上的固定行比位置；兄弟里没有，再到所在卡片里找
@@ -82,9 +84,9 @@ enum GeekAccessibility {
 
     private static func collect(_ view: NSView, labels: inout [NSTextField], targets: inout [NSView]) {
         switch view {
-        case let field as NSTextField where !field.isEditable && !(field.superview is GeekInputBox):
+        case let field as NSTextField where !field.isEditable && !(field.superview is GeekInputBox) && !(field.superview is GeekNumericStepper):
             labels.append(field)
-        case is GeekDropdownPill, is GeekToggleSwitch, is GeekHotKeyPill, is GeekProgressSlider, is GeekSegmentControl, is GeekInputBox:
+        case is GeekDropdownPill, is GeekToggleSwitch, is GeekHotKeyPill, is GeekProgressSlider, is GeekSegmentControl, is GeekInputBox, is GeekNumericStepper:
             targets.append(view)
         default: break
         }
@@ -124,6 +126,7 @@ enum GeekAccessibility {
         var lines: [String] = []
         func visit(_ v: NSView) {
             let element: NSView? = (v as? GeekInputBox)?.field
+                ?? (v as? GeekNumericStepper)?.field
                 ?? ((v is GeekButton || v is GeekSegmentControl || v is GeekDropdownPill || v is GeekToggleSwitch
                     || v is GeekHotKeyPill || v is GeekProgressSlider) ? v : nil)
             if let e = element {
@@ -162,6 +165,12 @@ enum GeekAccessibility {
                 }
             case let box as GeekInputBox:
                 if name(of: box.field) == nil { failures.append("\(place(box)): text field has no label") }
+            case let stepper as GeekNumericStepper:
+                if name(of: stepper.field) == nil { failures.append("\(place(stepper)): stepper text field has no label") }
+                let btns = (stepper.accessibilityChildren() ?? []).compactMap { $0 as? GeekStepperButtonAXItem }
+                if btns.count != 2 || btns.contains(where: { ($0.accessibilityLabel() ?? "").isEmpty }) {
+                    failures.append("\(place(stepper)): stepper decrement/increment buttons need readable labels")
+                }
             case is GeekButton, is GeekDropdownPill, is GeekToggleSwitch, is GeekHotKeyPill, is GeekProgressSlider, is GeekWindowCloseButton:
                 if v.accessibilityRole() == nil || !v.isAccessibilityElement() { failures.append("\(place(v)): not exposed to VoiceOver") }
                 if name(of: v) == nil { failures.append("\(place(v)): no name for VoiceOver") }
@@ -210,6 +219,16 @@ enum GeekAccessibility {
         let slider = GeekProgressSlider(value: 0.45); slider.onCommit = { commits.append($0) }
         slider.keyDown(with: right); _ = slider.accessibilityPerformDecrement(); _ = slider.accessibilityPerformDecrement()
         if commits.map({ Int(($0 * 100).rounded()) }) != [50, 45, 40] { failures.append("Slider: arrows and VoiceOver should step by 5% (got \(commits))") }
+
+        var stepperSteps: [Int] = []
+        let stepper = GeekNumericStepper(frame: NSRect(x: 0, y: 0, width: 138, height: 28), unit: "s", minusLabel: "Dec", plusLabel: "Inc")
+        stepper.onStep = { stepperSteps.append($0) }
+        let axBtns = (stepper.accessibilityChildren() ?? []).compactMap { $0 as? GeekStepperButtonAXItem }
+        _ = axBtns.first?.accessibilityPerformPress()
+        _ = axBtns.last?.accessibilityPerformPress()
+        stepper.canDecrement = false
+        _ = axBtns.first?.accessibilityPerformPress()
+        if stepperSteps != [-1, 1] { failures.append("NumericStepper: VoiceOver decrement/increment should respect enabled state (got \(stepperSteps))") }
 
         var hotKeyClicks = 0
         let pill = GeekHotKeyPill(); pill.onClick = { hotKeyClicks += 1 }
@@ -534,4 +553,53 @@ extension GeekDotLabel {
     override func isAccessibilityElement() -> Bool { !text.isEmpty }
     override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
     override func accessibilityValue() -> Any? { detail.isEmpty ? text : "\(text), \(detail)" }
+}
+
+// MARK: - 一体化数值步进输入框
+
+final class GeekStepperButtonAXItem: NSAccessibilityElement {
+    weak var owner: GeekNumericStepper?
+    let delta: Int
+
+    init(owner: GeekNumericStepper, delta: Int) {
+        self.owner = owner
+        self.delta = delta
+        super.init()
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? { delta < 0 ? owner?.minusLabel : owner?.plusLabel }
+    override func isAccessibilityEnabled() -> Bool {
+        guard let owner else { return false }
+        return delta < 0 ? owner.canDecrement : owner.canIncrement
+    }
+    override func accessibilityParent() -> Any? { owner }
+    override func accessibilityFrame() -> NSRect {
+        guard let owner, let win = owner.window else { return .zero }
+        let w = GeekNumericStepper.wingWidth
+        let local = delta < 0
+            ? NSRect(x: 0, y: 0, width: w, height: owner.bounds.height)
+            : NSRect(x: owner.bounds.width - w, y: 0, width: w, height: owner.bounds.height)
+        return win.convertToScreen(owner.convert(local, to: nil))
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard isAccessibilityEnabled(), let owner else { return false }
+        owner.triggerStep(delta)
+        return true
+    }
+}
+
+extension GeekNumericStepper {
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? {
+        if axButtonsCache == nil {
+            axButtonsCache = [
+                GeekStepperButtonAXItem(owner: self, delta: -1),
+                GeekStepperButtonAXItem(owner: self, delta: 1),
+            ]
+        }
+        guard let btns = axButtonsCache, btns.count == 2 else { return [field] }
+        return [btns[0], field, btns[1]]
+    }
 }

@@ -479,7 +479,7 @@ extension TextTranslateWindowController {
         guard AXIsProcessTrusted() else {
             needsAccessibilityBanner = true
             relayoutContent(autoAdjustHeight: true)
-            ToastHUD.show(message: L("请先授予「辅助功能」权限以支持一键回填"), actionTitle: L("前往授权 ›")) { [weak self] in
+            ToastHUD.show(message: L("请先授予「辅助功能」权限以支持一键回填"), actionTitle: L("前往授权 ›"), essential: true) { [weak self] in
                 self?.onOpenAccessibilityGuide?()
             }
             return

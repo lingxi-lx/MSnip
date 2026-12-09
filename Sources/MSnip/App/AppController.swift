@@ -21,7 +21,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var renderedHistoryMenuIDs: [UUID] = []
     var config = AppConfig.load()
     let hotKeyManager = HotKeyManager()
-    let historyRing = CaptureHistoryRing(maxCount: 15)
+    lazy var historyRing = CaptureHistoryRing(maxCount: config.captureHistoryLimit)
     let pinManager = PinManager()
     let updateChecker = UpdateChecker()
     var hasDelayedCapture = false
@@ -83,6 +83,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.config.scheduleSave()
         }
         SmartClipboardProjectionManager.shared.isAdaptiveEnabled = config.terminalPasteAdaptEnabled
+        ToastHUD.configuredDurationSeconds = config.toastDurationSeconds
         pinManager.defaultGlowStrength = config.pinGlowStrength
         setupMainMenu()
         setupStatusBar()
@@ -144,7 +145,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 ToastHUD.show(
                     message: L("MSnip 需要「屏幕录制」权限才能截图"),
                     subtitle: L("点击右侧按钮前往授权，或稍后在菜单栏开启"),
-                    actionTitle: L("前往授权 ›")
+                    actionTitle: L("前往授权 ›"),
+                    essential: true
                 ) { [weak self] in
                     self?.permissionGuide.show(opening: .screenRecording)
                 }
@@ -168,7 +170,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 手动检查更新（点击设置窗左上角版本胶囊）：立即查询一次并用通知给出结果
     func checkForUpdatesNow() {
-        ToastHUD.show(message: L("正在检查更新…"))
+        ToastHUD.show(message: L("正在检查更新…"), essential: true)
         updateChecker.check(userInitiated: true) { [weak self] outcome in
             guard let self else { return }
             let installed = self.updateChecker.currentVersion ?? "-"
@@ -176,11 +178,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .available(let release):
                 let actionTitle = self.updateChecker.canInstallInPlace(for: release) ? L("立即更新 ›") : L("查看更新 ›")
                 ToastHUD.show(message: L("MSnip %@ 已发布", release.version.description), subtitle: L("当前版本 %@", installed),
-                              actionTitle: actionTitle) { [weak self] in self?.updateChecker.performUpdate(for: release) }
+                              actionTitle: actionTitle, essential: true) { [weak self] in self?.updateChecker.performUpdate(for: release) }
             case .upToDate:
-                ToastHUD.show(message: L("✓ 已是最新版本（%@）", installed))
+                ToastHUD.show(message: L("✓ 已是最新版本（%@）", installed), essential: true)
             case .failed:
-                ToastHUD.show(message: L("检查更新失败，请检查网络后重试"))
+                ToastHUD.show(message: L("检查更新失败，请检查网络后重试"), essential: true)
             }
         }
     }

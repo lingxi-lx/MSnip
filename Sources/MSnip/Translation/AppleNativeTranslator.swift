@@ -198,7 +198,7 @@ enum AppleNativeTranslator {
         if let content = hostWindow?.contentView {
             containerView = content
         } else {
-            let vf = NSScreen.main?.visibleFrame ?? NSScreen.screens.first?.visibleFrame ?? NSRect(x: 200, y: 200, width: 800, height: 600)
+            let vf = (MSnipUITheme.activeScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 200, y: 200, width: 800, height: 600)
             let rect = needsDownload
                 ? NSRect(x: round(vf.midX - 1), y: round(vf.midY - 1), width: 2, height: 2)
                 : NSRect(x: -2000, y: -2000, width: 2, height: 2)

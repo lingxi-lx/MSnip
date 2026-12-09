@@ -36,13 +36,13 @@ extension AppController {
         let started = Date()
         let ticker = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                guard let self, self.silentOCRToken == token, pending.isVisible else { timer.invalidate(); return }
+                guard let self, self.silentOCRToken == token, pending.isActive else { timer.invalidate(); return }
                 let seconds = Int(Date().timeIntervalSince(started))
                 if seconds >= 2 { pending.update(message: L("%@ 已等待 %@ 秒", label, seconds)) }
             }
         }
         RunLoop.main.add(ticker, forMode: .common)
-        let job = SilentOCRJob(token: token, img: img, scale: scale, screen: screen, reviewsLongResult: reviewsLongResult, ticker: ticker)
+        let job = SilentOCRJob(token: token, img: img, scale: scale, screen: screen, reviewsLongResult: reviewsLongResult, ticker: ticker, pending: pending)
 
         guard ocrCfg.engineKind != .appleVision else { runAppleVisionSilentOCR(job, fallbackNote: nil); return }
         let engine = ocrCfg.engineKind
@@ -53,14 +53,14 @@ extension AppController {
                 let out = try await CloudOCRService.recognizeText(
                     image: img, engine: engine, config: ocrCfg, activeProfileID: activeID, profiles: profiles
                 )
-                guard let self, self.silentOCRToken == token else { return }
-                job.ticker.invalidate()
+                guard let self, self.silentOCRToken == token else { job.finishPending(); return }
+                job.finishPending()
                 ClipboardAndSave.copyText(out.text); ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
                 self.reportSilentOCR(job, message: L("✓ 已用「%@」识别 %@ 字并复制", out.providerName, out.text.count), note: nil,
                                      needsReview: OCRAutoPresentation.needsReview(text: out.text, hasTable: false, policy: self.config.ocrAutoPolicy),
                                      seed: OCRDualPaneSeed(nonAppleOutcome: out, nonAppleEngine: engine))
             } catch {
-                guard let self, self.silentOCRToken == token else { return }
+                guard let self, self.silentOCRToken == token else { job.finishPending(); return }
                 self.runAppleVisionSilentOCR(job, fallbackNote: L("⚠ %@失败，已回退离线：%@", engine.shortName, error.localizedDescription))
             }
         }
@@ -69,8 +69,8 @@ extension AppController {
     private func runAppleVisionSilentOCR(_ job: SilentOCRJob, fallbackNote: String?) {
         Task { @MainActor [weak self] in
             let output = await VisionTextExtractor.recognizeTextOnlyOffMain(cgImage: job.img)
-            guard let self, self.silentOCRToken == job.token else { return }
-            job.ticker.invalidate()
+            guard let self, self.silentOCRToken == job.token else { job.finishPending(); return }
+            job.finishPending()
             if !output.qrPayloads.isEmpty, output.preservedText.isEmpty {
                 if output.qrPayloads.count == 1, let qr = output.qrPayloads.first {
                     ClipboardAndSave.copyText(qr); ClipboardAndSave.playFeedbackSound(enabled: self.config.soundFeedbackEnabled)
@@ -117,4 +117,10 @@ private struct SilentOCRJob {
     let screen: NSScreen
     let reviewsLongResult: Bool
     let ticker: Timer
+    let pending: ToastHUD.PendingToast
+
+    @MainActor func finishPending() {
+        ticker.invalidate()
+        pending.dismiss()
+    }
 }

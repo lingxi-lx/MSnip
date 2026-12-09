@@ -511,3 +511,41 @@ public final class PixelSampler: @unchecked Sendable {
         return CGColor(srgbRed: CGFloat(r) / 255.0, green: CGFloat(g) / 255.0, blue: CGFloat(b) / 255.0, alpha: 1.0)
     }
 }
+
+/// 多屏结果窗 / 浮窗的落位几何计算：始终落在目标活跃屏幕上；
+/// 仅当记忆位置本就在该屏幕内时恢复原坐标，跨屏后保留用户习惯尺寸并居中到当前屏幕。
+public enum WindowPlacementGeometry {
+    public static func resolveFrame(
+        saved: CGRect?,
+        defaultSize: CGSize,
+        minSize: CGSize,
+        targetVisibleFrame vf: CGRect
+    ) -> CGRect {
+        if let saved, saved.width >= minSize.width, saved.height >= minSize.height {
+            let w = min(saved.width, vf.width)
+            let h = min(saved.height, vf.height)
+            let inter = vf.intersection(saved)
+            let onTarget = !inter.isNull && inter.width >= min(120, w * 0.5) && inter.height >= min(80, h * 0.5)
+            if onTarget {
+                let x = min(max(vf.minX, saved.origin.x), vf.maxX - w)
+                let y = min(max(vf.minY, saved.origin.y), vf.maxY - h)
+                return CGRect(x: x, y: y, width: w, height: h).integral
+            }
+            return CGRect(x: round(vf.midX - w * 0.5), y: round(vf.midY - h * 0.5), width: w, height: h).integral
+        }
+        let w = min(defaultSize.width, vf.width)
+        let h = min(defaultSize.height, vf.height)
+        return CGRect(x: round(vf.midX - w * 0.5), y: round(vf.midY - h * 0.5), width: w, height: h).integral
+    }
+
+    /// 窗口已打开但停在另一块屏幕上时，返回移至当前目标屏居中的新矩形（保留尺寸）；已在该屏则返回 nil
+    public static func repositionVisibleFrame(_ current: CGRect, onto vf: CGRect) -> CGRect? {
+        let inter = vf.intersection(current)
+        if !inter.isNull && inter.width >= min(120, current.width * 0.5) && inter.height >= min(80, current.height * 0.5) {
+            return nil
+        }
+        let w = min(current.width, vf.width)
+        let h = min(current.height, vf.height)
+        return CGRect(x: round(vf.midX - w * 0.5), y: round(vf.midY - h * 0.5), width: w, height: h).integral
+    }
+}

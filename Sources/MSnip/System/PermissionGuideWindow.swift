@@ -187,7 +187,7 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     }
 
     private func positionChecklistWindow(_ win: NSWindow) {
-        let vf = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let vf = (MSnipUITheme.activeScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let x = round(max(vf.minX + 60, vf.midX - win.frame.width - 120))
         let y = round(vf.midY - win.frame.height * 0.5 + 20)
         win.setFrameOrigin(NSPoint(x: x, y: y))

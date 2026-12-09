@@ -76,14 +76,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
         updateStatsLabel()
         relayout()
 
-        if !win.isVisible {
-            let frame = ResultWindowKind.latex.resolveInitialFrame(
-                defaultSize: NSSize(width: 840, height: 540),
-                minSize: win.minSize,
-                on: screen
-            )
-            win.setFrame(frame, display: true)
-        }
+        ResultWindowKind.latex.place(win, defaultSize: NSSize(width: 840, height: 540), on: screen)
         let pinned = ResultWindowKind.latex.isAlwaysOnTop
         ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: pinned)
         if let pinTopButton { ResultWindowChrome.syncPinButton(pinTopButton, alwaysOnTop: pinned) }

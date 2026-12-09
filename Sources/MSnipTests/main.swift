@@ -289,7 +289,104 @@ private func testVisualDetectorRejectsPhantomCrosshairsAndFindsOutlinedBox() {
     }
 }
 
+func testWindowPlacementFollowsTargetScreen() {
+    let primary = CGRect(x: 0, y: 0, width: 1920, height: 1055)
+    let secondary = CGRect(x: 1920, y: 0, width: 2560, height: 1415)
+    let minSz = CGSize(width: 640, height: 420)
+    let defSz = CGSize(width: 840, height: 520)
+
+    // 1) 上次在主屏保存过位置，现在在副屏打开双栏翻译：必须跟随到副屏居中，且保留用户习惯尺寸
+    let savedOnPrimary = CGRect(x: 120, y: 180, width: 960, height: 600)
+    let onSecondary = WindowPlacementGeometry.resolveFrame(
+        saved: savedOnPrimary, defaultSize: defSz, minSize: minSz, targetVisibleFrame: secondary
+    )
+    check(secondary.contains(onSecondary), "跨屏打开应落在副屏内，实际: \(onSecondary)")
+    check(onSecondary.size == CGSize(width: 960, height: 600), "跨屏后应保留用户记忆尺寸，实际: \(onSecondary.size)")
+    check(abs(onSecondary.midX - secondary.midX) <= 1 && abs(onSecondary.midY - secondary.midY) <= 1,
+          "跨屏后应在目标屏居中，实际: \(onSecondary)")
+
+    // 2) 在同一屏幕再次打开：恢复用户记忆坐标
+    let onPrimary = WindowPlacementGeometry.resolveFrame(
+        saved: savedOnPrimary, defaultSize: defSz, minSize: minSz, targetVisibleFrame: primary
+    )
+    check(onPrimary == savedOnPrimary, "同屏再次打开应恢复记忆位置，实际: \(onPrimary)")
+
+    // 3) 记忆尺寸比小副屏更大时自动夹紧在目标屏可视区内
+    let smallScreen = CGRect(x: -1280, y: 0, width: 1280, height: 720)
+    let savedHuge = CGRect(x: 100, y: 100, width: 1600, height: 900)
+    let onSmall = WindowPlacementGeometry.resolveFrame(
+        saved: savedHuge, defaultSize: defSz, minSize: minSz, targetVisibleFrame: smallScreen
+    )
+    check(onSmall == smallScreen, "超出小屏尺寸时应夹紧至目标屏可视区，实际: \(onSmall)")
+
+    // 4) 窗口已可见：在同屏不挪动，在另一块屏幕时自动迁回目标屏居中
+    check(WindowPlacementGeometry.repositionVisibleFrame(savedOnPrimary, onto: primary) == nil,
+          "窗口已在当前目标屏时不应无故挪动")
+    let moved = WindowPlacementGeometry.repositionVisibleFrame(savedOnPrimary, onto: secondary)
+    check(moved != nil && secondary.contains(moved!) && moved!.size == savedOnPrimary.size,
+          "窗口可见但停在主屏时，在副屏触发应迁回副屏并保持尺寸，实际: \(String(describing: moved))")
+}
+
+func testToastDurationAndHistoryLimit() {
+    // 1) 通知停留时间解析、钳位与 0 关闭行为
+    check(ToastDurationPolicy.parse("0", fallback: 2.0) == 0.0, "0 应解析为关闭通知")
+    check(ToastDurationPolicy.parse("", fallback: 2.0) == 0.0, "留空应解析为关闭通知")
+    check(ToastDurationPolicy.parse("1.5s", fallback: 2.0) == 1.5, "带单位小数应正常解析")
+    check(ToastDurationPolicy.parse("45", fallback: 2.0) == 30.0, "超过上限应钳位到 30 秒")
+    check(ToastDurationPolicy.parse("-3", fallback: 2.0) == 0.0, "负数应钳位到 0")
+    check(ToastDurationPolicy.parse("abc", fallback: 3.5) == 3.5, "非法输入应保留原值")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 0, isInteractive: false) == nil, "0 秒时常规通知应返回 nil 跳过显示")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 0, isInteractive: true) == nil, "0 秒时普通交互通知应返回 nil 跳过显示")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 0, isInteractive: false, keepWhenMuted: true) == 2.3, "0 秒时报错/关键提示应保留显示")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 0, isInteractive: true, keepWhenMuted: true) == 5.0, "0 秒时带按钮报错/关键提示应保留较长停留")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 2.0, isInteractive: false) == 2.0, "常规通知应严格使用配置秒数")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 2.0, isInteractive: true) == 4.0, "带按钮通知应适当延长便于点击")
+    check(ToastDurationPolicy.resolvedHoldSeconds(configured: 10.0, isInteractive: true) == 12.0, "交互通知延长后应封顶 12 秒")
+    check(ToastDurationPolicy.pendingDelaySeconds(configured: 0.0) > 0.0, "关闭常规通知时耗时任务提示应延迟弹出以避免快任务闪现")
+    check(ToastDurationPolicy.pendingDelaySeconds(configured: 2.0) == 0.0, "开启常规通知时耗时任务提示应立即弹出")
+    check(ToastDurationPolicy.stepped(from: 2.0, delta: -1) == 1.5 && ToastDurationPolicy.stepped(from: 2.0, delta: 1) == 2.5, "5 秒以内应按 0.5 秒对称步进")
+    check(ToastDurationPolicy.stepped(from: 5.0, delta: 1) == 6.0 && ToastDurationPolicy.stepped(from: 6.0, delta: -1) == 5.0, "5 秒以上应按 1 秒对称步进")
+    check(ToastDurationPolicy.stepped(from: 5.0, delta: -1) == 4.5 && ToastDurationPolicy.stepped(from: 0.0, delta: -1) == 0.0, "边界步进应正确钳位")
+
+    // 2) 历史截图保留数量解析、步进、动态裁剪与 0 关闭行为
+    check(CaptureHistoryLimitPolicy.stepped(from: 15, delta: -1) == 10 && CaptureHistoryLimitPolicy.stepped(from: 15, delta: 1) == 20, "历史数量应按 5 张步进")
+    check(CaptureHistoryLimitPolicy.stepped(from: 3, delta: -1) == 0 && CaptureHistoryLimitPolicy.stepped(from: 198, delta: 1) == 200, "历史数量步进应正确钳位至 0–200")
+    check(CaptureHistoryLimitPolicy.parse("0", fallback: 15) == 0, "0 应关闭历史记录")
+    check(CaptureHistoryLimitPolicy.parse("", fallback: 15) == 0, "留空应关闭历史记录")
+    check(CaptureHistoryLimitPolicy.parse("999", fallback: 15) == 200, "超过上限应钳位到 200")
+    check(CaptureHistoryLimitPolicy.parse("bad", fallback: 30) == 30, "非法文本应保留原值")
+
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("msnip_hist_limit_\(UUID().uuidString)", isDirectory: true)
+    defer { try? fm.removeItem(at: dir) }
+    let ring = CaptureHistoryRing(directoryURL: dir, maxCount: 5)
+    let ctx = CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 160,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+    let img = ctx.makeImage()!
+    for _ in 0..<5 { _ = ring.record(cgImage: img, scaleFactor: 1.0) }
+    ring.flushPendingWrites()
+    check(ring.entries.count == 5, "上限 5 时应保留 5 条，实际 \(ring.entries.count)")
+
+    // 动态调小上限：立即裁剪旧条目并删盘
+    let evictedID = ring.entries.last!.id
+    let evictedFile = dir.appendingPathComponent(ring.entries.last!.fileName)
+    ring.updateMaxCount(2)
+    ring.flushPendingWrites()
+    check(ring.entries.count == 2 && !ring.entries.contains(where: { $0.id == evictedID }), "上限调小至 2 应裁剪最旧条目")
+    check(!fm.fileExists(atPath: evictedFile.path), "被裁剪条目的磁盘图片应同步删除")
+
+    // 设为 0：立即清空，且后续 record 不再写入
+    ring.updateMaxCount(0)
+    ring.flushPendingWrites()
+    check(ring.entries.isEmpty, "上限设为 0 应清空全部历史")
+    check(ring.record(cgImage: img, scaleFactor: 1.0) == nil && ring.entries.isEmpty, "上限为 0 时不应再记录新历史")
+}
+
 testGeometry()
+testWindowPlacementFollowsTargetScreen()
+testToastDurationAndHistoryLimit()
 testAnnotationsAndHitTesting()
 testDocumentUndoRedoAndDelete()
 testRetinaExportOrientationAndAnnotationBaking()

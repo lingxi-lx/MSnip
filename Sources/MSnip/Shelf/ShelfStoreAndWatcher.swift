@@ -79,24 +79,26 @@ final class ShelfStore {
         return true
     }
 
+    enum ClipboardAddResult { case added(String), historyDisabled, empty }
+
     /// 将当前系统剪贴板内容（文件 / 图片 / 文本）一键挂上暂存架
-    func addFromClipboard(historyRing: CaptureHistoryRing) -> String? {
+    func addFromClipboard(historyRing: CaptureHistoryRing) -> ClipboardAddResult {
         let pb = NSPasteboard.general
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
             let n = addFileURLs(urls)
-            return n > 0 ? L("已挂架 %@ 个剪贴板文件", n) : nil
+            return n > 0 ? .added(L("已挂架 %@ 个剪贴板文件", n)) : .empty
         }
         if let nsImg = ClipboardAndSave.readImageFromClipboard(),
            let cg = nsImg.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             let scale = NSScreen.main?.backingScaleFactor ?? 2.0
-            _ = historyRing.record(cgImage: cg, scaleFactor: scale)
-            return L("已将剪贴板图片挂上暂存架")
+            guard historyRing.record(cgImage: cg, scaleFactor: scale) != nil else { return .historyDisabled }
+            return .added(L("已将剪贴板图片挂上暂存架"))
         }
         if let str = pb.string(forType: .string), addText(str) {
-            return L("已将剪贴板文本挂上暂存架")
+            return .added(L("已将剪贴板文本挂上暂存架"))
         }
-        return nil
+        return .empty
     }
 
     func removeCustom(id: UUID) { customItems.removeAll { $0.id == id }; save() }

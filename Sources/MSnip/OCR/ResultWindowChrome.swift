@@ -63,26 +63,24 @@ enum ResultWindowKind: String {
 
     @MainActor
     func resolveInitialFrame(defaultSize: NSSize, minSize: NSSize, on screen: NSScreen) -> NSRect {
-        if let raw = UserDefaults.standard.string(forKey: frameKey) {
-            var saved = NSRectFromString(raw)
-            if saved.width >= minSize.width, saved.height >= minSize.height {
-                if let host = NSScreen.screens.first(where: {
-                    let inter = $0.visibleFrame.intersection(saved)
-                    return !inter.isNull && inter.width >= 120 && inter.height >= 80
-                }) {
-                    let vf = host.visibleFrame
-                    saved.size.width = min(saved.width, vf.width)
-                    saved.size.height = min(saved.height, vf.height)
-                    saved.origin.x = min(max(vf.minX, saved.origin.x), vf.maxX - saved.width)
-                    saved.origin.y = min(max(vf.minY, saved.origin.y), vf.maxY - saved.height)
-                    return saved.integral
-                }
-            }
+        let saved = UserDefaults.standard.string(forKey: frameKey).map(NSRectFromString)
+        return WindowPlacementGeometry.resolveFrame(
+            saved: saved,
+            defaultSize: defaultSize,
+            minSize: minSize,
+            targetVisibleFrame: screen.visibleFrame
+        )
+    }
+
+    /// 首次弹出按目标屏幕落位（同屏恢复记忆坐标，跨屏保留习惯尺寸并居中）；已打开但停在另一块屏幕时自动迁回当前焦点屏
+    @MainActor
+    func place(_ window: NSWindow, defaultSize: NSSize, on screen: NSScreen) {
+        if !window.isVisible {
+            let frame = resolveInitialFrame(defaultSize: defaultSize, minSize: window.minSize, on: screen)
+            window.setFrame(frame, display: true)
+        } else if let moved = WindowPlacementGeometry.repositionVisibleFrame(window.frame, onto: screen.visibleFrame) {
+            window.setFrame(moved, display: true)
         }
-        let vf = screen.visibleFrame
-        let w = min(defaultSize.width, vf.width)
-        let h = min(defaultSize.height, vf.height)
-        return NSRect(x: round(vf.midX - w * 0.5), y: round(vf.midY - h * 0.5), width: w, height: h)
     }
 
     func saveFrame(_ frame: NSRect) {

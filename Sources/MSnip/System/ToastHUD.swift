@@ -44,10 +44,15 @@ final class ToastPanel: NSPanel {
 /// - 快存通知内置真实截图缩略图预览、底部倒计时细进度条（悬停自动暂停）与首击直达访达按钮。
 @MainActor
 enum ToastHUD {
+    /// 常规轻提示停留秒数（由 `AppConfig.toastDurationSeconds` 同步；为 0 时关闭常规轻提示）
+    static var configuredDurationSeconds: Double = ToastDurationPolicy.defaultSeconds
+
     private static var activePanel: ToastPanel?
     private static var activeTargetFrame: NSRect = .zero
     private static var isHovering = false
     private static var dismissWorkItem: DispatchWorkItem?
+    private static var pendingPresentWorkItem: DispatchWorkItem?
+    private static var scheduledPending: PendingToast?
 
     @inline(never)
     static func show(
@@ -59,15 +64,26 @@ enum ToastHUD {
         actionTitle: String? = nil,
         compact: Bool = false,
         logFailure: Bool? = nil,
+        essential: Bool = false,
         onAction: (() -> Void)? = nil
     ) {
         // 只记录失败类提示：普通提示可能携带二维码、窗口名、取色等用户内容；调用方可显式传 logFailure 覆盖自动判定
-        if logFailure ?? DiagnosticLogText.looksLikeFailure(message) {
+        let isFailure = logFailure ?? DiagnosticLogText.looksLikeFailure(message)
+        if isFailure {
             MSnipLog.warning(.ui, "Toast: \(message)\(subtitle.map { " — \($0)" } ?? "")")
         }
+        // 无论本次常规轻提示是否显示，都先收起上一个提示（包括进行中的 showPending / showProgress，防止停留时间为 0 时旧提示永久残留）
         dismissImmediate()
         let isInteractive = (actionTitle != nil && onAction != nil)
-        let holdSeconds: TimeInterval = isInteractive ? 6.0 : 2.3
+        // 设为 0 时静音日常成功/中性提示，但保留报错、异常受阻及显式 essential 的关键提醒
+        let isAlert = essential || isFailure || (logFailure != false && MessageTone.classify(message) == .warning)
+        guard let holdSeconds = ToastDurationPolicy.resolvedHoldSeconds(
+            configured: configuredDurationSeconds,
+            isInteractive: isInteractive,
+            keepWhenMuted: isAlert
+        ) else {
+            return
+        }
         let contentView = ToastCardView(
             rawMessage: message,
             subtitle: subtitle,
@@ -94,24 +110,74 @@ enum ToastHUD {
     }
     #endif
 
-    /// 耗时任务进行中的提示：不自动消失，可原地改文字，带一个按钮；任务结束时用 `show` 替换或 `dismiss`
+    /// 耗时任务进行中的提示：不自动消失，可原地改文字，带一个按钮；任务结束时用 `show` 替换或 `dismiss`。
+    /// 常规轻提示已关闭（停留时间为 0）时延迟弹出，避免毫秒级离线识字/翻译闪现。
     @discardableResult
     static func showPending(message: String, actionTitle: String, onAction: @escaping () -> Void) -> PendingToast {
         dismissImmediate()
-        let view = ToastCardView(rawMessage: message, subtitle: nil, preview: nil, swatch: nil, actionTitle: actionTitle,
-                                 onTrigger: { dismissImmediate(); DispatchQueue.main.async { onAction() } },
-                                 onClose: { dismissImmediate() }, onHoverChanged: nil)
-        present(view: view, interactive: true, near: nil, holdSeconds: nil)
-        return PendingToast(view: view)
+        let pending = PendingToast(message: message, actionTitle: actionTitle, onAction: onAction)
+        let delay = ToastDurationPolicy.pendingDelaySeconds(configured: configuredDurationSeconds)
+        if delay > 0 {
+            scheduledPending = pending
+            let work = DispatchWorkItem { [weak pending] in
+                MainActor.assumeIsolated {
+                    guard let pending, scheduledPending === pending, !pending.isDismissed else { return }
+                    scheduledPending = nil
+                    pendingPresentWorkItem = nil
+                    presentPending(pending)
+                }
+            }
+            pendingPresentWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        } else {
+            presentPending(pending)
+        }
+        return pending
     }
 
-    /// `showPending` 的句柄：提示还在屏幕上（没被别的提示替换）时才更新或关闭
+    private static func presentPending(_ pending: PendingToast) {
+        let action = pending.onAction
+        let view = ToastCardView(
+            rawMessage: pending.currentMessage, subtitle: nil, preview: nil, swatch: nil,
+            actionTitle: pending.actionTitle,
+            onTrigger: { dismissImmediate(); DispatchQueue.main.async { action() } },
+            onClose: { dismissImmediate() }, onHoverChanged: nil
+        )
+        pending.view = view
+        present(view: view, interactive: true, near: nil, holdSeconds: nil)
+    }
+
+    /// `showPending` 的句柄：提示还在屏幕上或处于延迟等待（没被别的提示替换）时才更新或关闭
     @MainActor final class PendingToast {
-        private weak var view: ToastCardView?
-        fileprivate init(view: ToastCardView) { self.view = view }
+        fileprivate weak var view: ToastCardView?
+        fileprivate var currentMessage: String
+        fileprivate let actionTitle: String
+        fileprivate let onAction: () -> Void
+        fileprivate var isDismissed = false
+
+        fileprivate init(message: String, actionTitle: String, onAction: @escaping () -> Void) {
+            self.currentMessage = message
+            self.actionTitle = actionTitle
+            self.onAction = onAction
+        }
+
+        private var isScheduled: Bool { !isDismissed && scheduledPending === self }
         var isVisible: Bool { view.map { activePanel?.contentView === $0 } ?? false }
-        func update(message: String) { if isVisible { view?.updateProgress(message: message, subtitle: nil, progress: nil) } }
-        func dismiss() { if isVisible { dismissImmediate() } }
+        var isActive: Bool { isScheduled || isVisible }
+
+        func update(message: String) {
+            currentMessage = message
+            if isVisible { view?.updateProgress(message: message, subtitle: nil, progress: nil) }
+        }
+
+        func dismiss() {
+            isDismissed = true
+            if scheduledPending === self {
+                pendingPresentWorkItem?.cancel(); pendingPresentWorkItem = nil
+                scheduledPending = nil
+            }
+            if isVisible { dismissImmediate() }
+        }
     }
 
     /// 持久进度提示卡（下载/校验等耗时操作）：原地更新文字与底部进度条，不闪屏、不自动消失，直到下一次 `show` 或 `dismissImmediate` 替换
@@ -187,6 +253,8 @@ enum ToastHUD {
     }
 
     static func dismissImmediate() {
+        pendingPresentWorkItem?.cancel(); pendingPresentWorkItem = nil
+        scheduledPending?.isDismissed = true; scheduledPending = nil
         dismissWorkItem?.cancel(); dismissWorkItem = nil
         isHovering = false
         activePanel?.orderOut(nil); activePanel = nil

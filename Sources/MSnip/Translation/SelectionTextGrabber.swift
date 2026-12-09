@@ -143,7 +143,7 @@ enum SelectionTextGrabber {
     }
 
     private static func showManualPasteHint() {
-        ToastHUD.show(message: L("译文已复制"), subtitle: L("这里不能自动贴回，请手动粘贴"))
+        ToastHUD.show(message: L("译文已复制"), subtitle: L("这里不能自动贴回，请手动粘贴"), essential: true)
     }
 
     // MARK: - Tier 2: Controlled ⌘C Fallback & Lossless Pasteboard Restore

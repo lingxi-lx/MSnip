@@ -186,7 +186,9 @@ public enum MessageTone: Sendable, Equatable {
 
     public static func classify(_ message: String) -> MessageTone {
         let lower = message.lowercased()
-        if zhWarnPrefixes.contains(where: { message.hasPrefix($0) }) || message.contains("失败") || message.contains("冲突")
+        if zhWarnPrefixes.contains(where: { message.hasPrefix($0) })
+            || message.contains("失败") || message.contains("冲突")
+            || message.contains("未检测") || message.contains("暂无") || message.contains("读不到")
             || message.hasPrefix("No ") || message.hasPrefix("Nothing ") || enWarnWords.contains(where: { lower.contains($0) }) {
             return .warning
         }

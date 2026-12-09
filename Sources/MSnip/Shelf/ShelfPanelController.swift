@@ -268,8 +268,11 @@ final class ShelfPanelController {
         }
         root.onDropImage = { [weak self] cg in
             guard let self else { return }
-            _ = self.historyRing.record(cgImage: cg, scaleFactor: NSScreen.main?.backingScaleFactor ?? 2.0)
-            self.reloadCards(); self.onHistoryMutated?(); ToastHUD.show(message: L("已将图片挂上暂存架"))
+            if self.historyRing.record(cgImage: cg, scaleFactor: NSScreen.main?.backingScaleFactor ?? 2.0) != nil {
+                self.reloadCards(); self.onHistoryMutated?(); ToastHUD.show(message: L("已将图片挂上暂存架"))
+            } else {
+                self.showHistoryDisabledToast()
+            }
         }
         root.onDropText = { [weak self] txt in
             guard let self else { return }
@@ -296,9 +299,14 @@ final class ShelfPanelController {
         rail.onClose = { [weak self] in self?.isPinnedOpen = false; self?.railView?.isPinned = false; self?.hide(manual: true) }
         rail.onAddClipboard = { [weak self] in
             guard let self else { return }
-            if let msg = self.store.addFromClipboard(historyRing: self.historyRing) {
+            switch self.store.addFromClipboard(historyRing: self.historyRing) {
+            case .added(let msg):
                 self.reloadCards(); self.onHistoryMutated?(); ToastHUD.show(message: msg)
-            } else { ToastHUD.show(message: L("剪贴板暂无可加入的图片、文件或文本")) }
+            case .historyDisabled:
+                self.showHistoryDisabledToast()
+            case .empty:
+                ToastHUD.show(message: L("剪贴板暂无可加入的图片、文件或文本"))
+            }
         }
         rail.onOpenCollage = { [weak self] in self?.triggerCollageStudio() }
         root.addSubview(rail)
@@ -314,6 +322,14 @@ final class ShelfPanelController {
         p.contentView = ev
         panel = p; effectView = ev; rootView = root; scrollView = sv; stripView = strip
         railView = rail; leftNavBtn = lBtn; rightNavBtn = rBtn; emptyLabel = empty
+    }
+
+    private func showHistoryDisabledToast() {
+        ToastHUD.show(
+            message: L("已关闭历史截图保留，无法暂存图片"),
+            actionTitle: L("打开设置 ›"),
+            essential: true
+        ) { [weak self] in self?.onOpenSettings?() }
     }
 }
 

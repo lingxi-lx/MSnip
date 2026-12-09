@@ -170,14 +170,7 @@ final class OCRResultController: NSObject, NSWindowDelegate, NSTextViewDelegate,
         updateStatsLabel()
         relayoutContent()
 
-        if !win.isVisible {
-            let frame = ResultWindowKind.ocr.resolveInitialFrame(
-                defaultSize: NSSize(width: 840, height: 520),
-                minSize: win.minSize,
-                on: screen
-            )
-            win.setFrame(frame, display: true)
-        }
+        ResultWindowKind.ocr.place(win, defaultSize: NSSize(width: 840, height: 520), on: screen)
         pendingAutoCloseWork?.cancel(); pendingAutoCloseWork = nil
         isPinned = ResultWindowKind.ocr.isAlwaysOnTop
         ResultWindowChrome.applyWindowLevel(to: win, alwaysOnTop: true)

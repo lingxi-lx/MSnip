@@ -94,12 +94,13 @@ final class GeekButton: NSView {
             ctx.setLineWidth(1.0); ctx.addPath(p); ctx.strokePath()
             fg = GeekTheme.accent
         case .subtle:
+            let lit = hovered && isEnabled
             ctx.saveGState()
             ctx.setShadow(offset: CGSize(width: 0, height: 0.6), blur: 1.6, color: GeekTheme.softShadow.cgColor)
-            ctx.setFillColor((hovered ? GeekTheme.controlHover : GeekTheme.controlBg).cgColor)
+            ctx.setFillColor((lit ? GeekTheme.controlHover : GeekTheme.controlBg).cgColor)
             ctx.addPath(p); ctx.fillPath()
             ctx.restoreGState()
-            ctx.setStrokeColor((hovered ? GeekTheme.borderStrong : GeekTheme.border).cgColor)
+            ctx.setStrokeColor((lit ? GeekTheme.borderStrong : GeekTheme.border).cgColor)
             ctx.setLineWidth(1.0); ctx.addPath(p); ctx.strokePath()
             fg = GeekTheme.inkPrimary
         case .ghost:
@@ -327,7 +328,8 @@ final class GeekInputBox: NSView, NSViewToolTipOwner {
 
     private func layoutField() {
         let fh = ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 400, height: 40)).height ?? 18)
-        field.frame = NSRect(x: 10, y: GeekTheme.snap((bounds.height - fh) * 0.5 - 0.25), width: max(20, bounds.width - 20), height: fh)
+        // 使用整数点 y：避免 1x 屏下 AppKit _NSKeyboardFocusClipView 在半点坐标编辑态产生 2pt 垂直跳动
+        field.frame = NSRect(x: 10, y: floor((bounds.height - fh) * 0.5), width: max(20, bounds.width - 20), height: fh)
     }
 
     override func setFrameSize(_ newSize: NSSize) {

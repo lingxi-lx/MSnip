@@ -79,7 +79,7 @@ extension TranslationSettingsWindow {
             let all = MSnipInterfaceLanguage.allCases
             guard all.indices.contains(idx), all[idx] != MSnipInterfaceLanguage.current() else { return }
             MSnipInterfaceLanguage.apply(all[idx])
-            ToastHUD.show(message: L("界面语言将在重启 MSnip 后切换"), actionTitle: L("立即重启 ›")) {
+            ToastHUD.show(message: L("界面语言将在重启 MSnip 后切换"), actionTitle: L("立即重启 ›"), essential: true) {
                 MSnipRelauncher.relaunch()
             }
         }
@@ -330,6 +330,8 @@ extension TranslationSettingsWindow {
 @MainActor
 final class GeneralExtraControls {
     var quickAccessModeSeg: GeekSegmentControl?
+    var toastDurationStepper: GeekNumericStepper?
+    var historyLimitStepper: GeekNumericStepper?
     var soundSwitch: GeekToggleSwitch?
     var filenameField: NSTextField?
     var filenamePreviewLabel: NSTextField?
@@ -338,14 +340,16 @@ final class GeneralExtraControls {
     var fieldDelegates: [InlineGeekFieldDelegate] = []
 }
 
-/// 轻量输入框代理：实时更新预览并在失焦或回车时自动保存（无需手动记着按回车）
+/// 轻量输入框代理：实时更新预览、支持 ↑/↓ 步进，并在失焦或回车时自动保存（无需手动记着按回车）
 @MainActor
 final class InlineGeekFieldDelegate: NSObject, NSTextFieldDelegate {
     let onChange: ((String) -> Void)?
+    let onStep: ((Int) -> Void)?
     let onCommit: (String) -> Void
 
-    init(onChange: ((String) -> Void)? = nil, onCommit: @escaping (String) -> Void) {
+    init(onChange: ((String) -> Void)? = nil, onStep: ((Int) -> Void)? = nil, onCommit: @escaping (String) -> Void) {
         self.onChange = onChange
+        self.onStep = onStep
         self.onCommit = onCommit
     }
 
@@ -355,6 +359,10 @@ final class InlineGeekFieldDelegate: NSObject, NSTextFieldDelegate {
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard !textView.hasMarkedText() else { return false }
+        if let onStep {
+            if commandSelector == #selector(NSResponder.moveUp(_:)) { onStep(1); return true }
+            if commandSelector == #selector(NSResponder.moveDown(_:)) { onStep(-1); return true }
+        }
         if commandSelector == #selector(NSResponder.insertNewline(_:))
             || commandSelector == #selector(NSResponder.cancelOperation(_:)) {
             // 先结束编辑释放 field editor（自动触发一次 controlTextDidEndEditing 提交与钳位），避免回车后重新全选文本
@@ -437,6 +445,7 @@ extension TranslationSettingsWindow {
                         message: L("未获得麦克风权限"),
                         subtitle: L("请在「系统设置 › 隐私与安全性 › 麦克风」中允许 MSnip"),
                         actionTitle: L("打开设置 ›"),
+                        essential: true,
                         onAction: {
                             if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                                 NSWorkspace.shared.open(u)
@@ -447,9 +456,9 @@ extension TranslationSettingsWindow {
             }
         }
 
-        // 2) 命名、贴图与反馈（5 行，右侧 224pt 统一圆角控件列对齐 + 文件名实时预览）
+        // 2) 命名、贴图与反馈（7 行，右侧 276pt 统一圆角控件列对齐 + 文件名实时预览）
         let yMid = recCard.frame.maxY + sectionGap
-        let extCard = makeSettingsCard(title: L("命名、贴图与反馈"), rows: 5, y: yMid, cardX: cardX, cardW: cardW, in: content)
+        let extCard = makeSettingsCard(title: L("命名、贴图与反馈"), rows: 7, y: yMid, cardX: cardX, cardW: cardW, in: content)
 
         let rightColW: CGFloat = 276
         let rightColX = cardW - insetX - rightColW
@@ -505,6 +514,7 @@ extension TranslationSettingsWindow {
             guard all.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.topShelfTriggerMode = all[idx]; $0.topShelfHoverEnabled = (all[idx] != .manualOnly) }
         }
+
         modeControls.extra.quickAccessModeSeg = addSegmentRow(
             L("右下角预览速览卡"), row: 3, width: rightColW, items: QuickAccessDisplayMode.allCases.map(\.title), selectedIndex: 1,
             tip: L("关闭：不弹预览卡；保存与录屏（推荐）：保存文件、录屏完成或一键全屏/重截后在屏幕右下角显示 3.5 秒速览卡，普通框选复制静默无打扰；全部截图：连普通框选与长图复制也弹出速览卡"), in: extCard
@@ -513,7 +523,47 @@ extension TranslationSettingsWindow {
             guard all.indices.contains(idx) else { return }
             self?.onAppConfigMutated? { $0.quickAccessMode = all[idx]; $0.showQuickAccessOverlay = (all[idx] != .off) }
         }
-        modeControls.extra.soundSwitch = addSwitchRow(L("复制与保存轻提示音"), row: 4, in: extCard) { [weak self] on in
+
+        // Row 4 & 5: 一体化步进输入框（− | 数值 单位 | +），两行同宽且右边与全卡控件列严格对齐
+        let stepperW: CGFloat = MSnipL10n.usesEnglish ? 156 : 138
+
+        let histTip = L("最多保留的历史截图张数（0–200），设为 0 不保留并清空")
+        modeControls.extra.historyLimitStepper = addGeneralNumericStepperRow(
+            L("保留历史截图数量"),
+            row: 4,
+            width: stepperW,
+            unit: L("张"),
+            tip: histTip,
+            inputHint: L("输入 0–200，回车或失焦保存"),
+            minusLabel: L("减少历史截图数量"),
+            plusLabel: L("增加历史截图数量"),
+            in: extCard,
+            onStep: { [weak self] delta in self?.stepHistoryLimit(delta) },
+            onCommitRaw: { [weak self] raw in
+                let fb = self?.appConfigProvider?().captureHistoryLimit ?? CaptureHistoryLimitPolicy.defaultLimit
+                self?.applyHistoryLimit(CaptureHistoryLimitPolicy.parse(raw, fallback: fb))
+            }
+        )
+
+        let toastTip = L("底部轻提示停留秒数（0–30），设为 0 仅静音日常提示，错误与权限提醒仍保留")
+        modeControls.extra.toastDurationStepper = addGeneralNumericStepperRow(
+            L("通知停留时间"),
+            row: 5,
+            width: stepperW,
+            unit: L("秒"),
+            tip: toastTip,
+            inputHint: L("输入 0–30（支持小数如 1.5），回车或失焦保存"),
+            minusLabel: L("减少通知停留时间"),
+            plusLabel: L("增加通知停留时间"),
+            in: extCard,
+            onStep: { [weak self] delta in self?.stepToastDuration(delta) },
+            onCommitRaw: { [weak self] raw in
+                let fb = self?.appConfigProvider?().toastDurationSeconds ?? ToastDurationPolicy.defaultSeconds
+                self?.applyToastDuration(ToastDurationPolicy.parse(raw, fallback: fb))
+            }
+        )
+
+        modeControls.extra.soundSwitch = addSwitchRow(L("复制与保存轻提示音"), row: 6, in: extCard) { [weak self] on in
             self?.onAppConfigMutated? { $0.soundFeedbackEnabled = on }
             if on { ClipboardAndSave.playFeedbackSound(enabled: true) }
         }
@@ -593,7 +643,82 @@ extension TranslationSettingsWindow {
         updateFilenamePreview()
         modeControls.extra.pinGlowSlider?.value = cfg.pinGlowStrength
         if let sIdx = TopShelfTriggerMode.allCases.firstIndex(of: cfg.topShelfTriggerMode) { modeControls.extra.shelfTriggerSeg?.selectedIndex = sIdx }
+        syncHistoryLimitControls(cfg.captureHistoryLimit)
         if let qIdx = QuickAccessDisplayMode.allCases.firstIndex(of: cfg.quickAccessMode) { modeControls.extra.quickAccessModeSeg?.selectedIndex = qIdx }
+        syncToastDurationControls(cfg.toastDurationSeconds)
         modeControls.extra.soundSwitch?.isOn = cfg.soundFeedbackEnabled
+    }
+
+    private func addGeneralNumericStepperRow(
+        _ title: String,
+        row: Int,
+        width: CGFloat,
+        unit: String,
+        tip: String,
+        inputHint: String,
+        minusLabel: String,
+        plusLabel: String,
+        in card: GeekCardView,
+        onStep: @escaping (Int) -> Void,
+        onCommitRaw: @escaping (String) -> Void
+    ) -> GeekNumericStepper {
+        let insetX: CGFloat = 16, rowH: CGFloat = 44, ctrlH: CGFloat = 28, ctrlY: CGFloat = 8
+        let y = rowH * CGFloat(row)
+        if row > 0 { card.addHairline(atY: y) }
+        addRowLabel(title, y: y, height: rowH, in: card, toolTip: tip)
+
+        let frame = NSRect(x: card.bounds.width - insetX - width, y: y + ctrlY, width: width, height: ctrlH)
+        let stepper = GeekNumericStepper(frame: frame, unit: unit, minusLabel: minusLabel, plusLabel: plusLabel)
+        stepper.autoresizingMask = [.minXMargin]
+        stepper.toolTip = tip
+        stepper.field.toolTip = inputHint
+        stepper.onStep = onStep
+        let del = InlineGeekFieldDelegate(onStep: onStep, onCommit: onCommitRaw)
+        stepper.field.delegate = del
+        modeControls.extra.fieldDelegates.append(del)
+        card.addSubview(stepper)
+        return stepper
+    }
+
+    private func stepHistoryLimit(_ delta: Int) {
+        let fallback = appConfigProvider?().captureHistoryLimit ?? CaptureHistoryLimitPolicy.defaultLimit
+        let base = modeControls.extra.historyLimitStepper.map { CaptureHistoryLimitPolicy.parse($0.field.stringValue, fallback: fallback) } ?? fallback
+        applyHistoryLimit(CaptureHistoryLimitPolicy.stepped(from: base, delta: delta))
+    }
+
+    private func applyHistoryLimit(_ value: Int) {
+        let clamped = CaptureHistoryLimitPolicy.clamped(value)
+        syncHistoryLimitControls(clamped)
+        let current = appConfigProvider?().captureHistoryLimit
+        guard current != clamped else { return }
+        onAppConfigMutated? { $0.captureHistoryLimit = clamped }
+    }
+
+    private func syncHistoryLimitControls(_ value: Int) {
+        let clamped = CaptureHistoryLimitPolicy.clamped(value)
+        modeControls.extra.historyLimitStepper?.field.stringValue = "\(clamped)"
+        modeControls.extra.historyLimitStepper?.canDecrement = clamped > CaptureHistoryLimitPolicy.validRange.lowerBound
+        modeControls.extra.historyLimitStepper?.canIncrement = clamped < CaptureHistoryLimitPolicy.validRange.upperBound
+    }
+
+    private func stepToastDuration(_ delta: Int) {
+        let fallback = appConfigProvider?().toastDurationSeconds ?? ToastDurationPolicy.defaultSeconds
+        let base = modeControls.extra.toastDurationStepper.map { ToastDurationPolicy.parse($0.field.stringValue, fallback: fallback) } ?? fallback
+        applyToastDuration(ToastDurationPolicy.stepped(from: base, delta: delta))
+    }
+
+    private func applyToastDuration(_ value: Double) {
+        let clamped = ToastDurationPolicy.clamped(value)
+        syncToastDurationControls(clamped)
+        let current = appConfigProvider?().toastDurationSeconds
+        if let current, abs(current - clamped) < 0.01 { return }
+        onAppConfigMutated? { $0.toastDurationSeconds = clamped }
+    }
+
+    private func syncToastDurationControls(_ value: Double) {
+        let clamped = ToastDurationPolicy.clamped(value)
+        modeControls.extra.toastDurationStepper?.field.stringValue = ToastDurationPolicy.formatInput(clamped)
+        modeControls.extra.toastDurationStepper?.canDecrement = clamped > ToastDurationPolicy.validRange.lowerBound + 0.01
+        modeControls.extra.toastDurationStepper?.canIncrement = clamped < ToastDurationPolicy.validRange.upperBound - 0.01
     }
 }

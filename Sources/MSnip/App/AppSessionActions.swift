@@ -120,9 +120,15 @@ extension AppController {
         w.onAppConfigMutated = { [weak self] mutate in
             guard let self else { return }
             let oldGlow = self.config.pinGlowStrength
+            let oldHistoryLimit = self.config.captureHistoryLimit
             mutate(&self.config)
             self.config.save()
             SmartClipboardProjectionManager.shared.isAdaptiveEnabled = self.config.terminalPasteAdaptEnabled
+            ToastHUD.configuredDurationSeconds = self.config.toastDurationSeconds
+            if self.config.captureHistoryLimit != oldHistoryLimit {
+                self.historyRing.updateMaxCount(self.config.captureHistoryLimit)
+                if self.hasShelfInitialized { self.shelfController.refreshIfVisible() }
+            }
             if abs(self.config.pinGlowStrength - oldGlow) > 0.001 {
                 self.pinManager.applyGlowStrengthToAll(self.config.pinGlowStrength)
             }

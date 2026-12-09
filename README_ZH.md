@@ -116,9 +116,23 @@ MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、Scre
       <a href="docs/showcase/translate-in-place.gif"><img src="docs/showcase/translate-in-place.gif" width="100%" alt="框选英文官网 FAQ 按 Y，中文译文直接覆盖在原位且自动匹配底色"/></a>
     </td>
     <td width="50%" valign="top">
+      <a id="输入框原地翻译"></a>
+      <b>输入框原地翻译并替换</b><br/>
+      <sub>在 GitHub、Slack、邮件或任意输入框写完母语直接按 <code>⌥⇧X</code>，零弹窗就地翻译替换；保留 <code>⌘Z</code> 撤回原文，不污染剪贴板。</sub><br/><br/>
+      <a href="docs/showcase/input-translate-replace.gif"><img src="docs/showcase/input-translate-replace.gif" width="100%" alt="在 GitHub PR 评论输入框内写完中文后按 ⌥⇧X，无需弹窗直接用 Apple 离线翻译原地替换成英文"/></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a id="划词翻译"></a>
+      <b>网页划词悬浮译标</b><br/>
+      <sub>在 Chrome 网页拖选句子，光标旁自动浮出译标 icon，点一下直接读 Apple 离线译文并支持 <code>⌥↩</code> 回填。<a href="#selection-button-help">没看到译标？</a></sub><br/><br/>
+      <a href="docs/showcase/selection-translate-browser.webp"><img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="在网页选中 The trail opens at sunrise.，点击悬浮译标，小窗显示「这条小路在日出时开放。」"/></a>
+    </td>
+    <td width="50%" valign="top">
       <a id="多引擎并行翻译"></a>
-      <b>划词翻译与多引擎对照</b><br/>
-      <sub>选中文字按 <code>⌥X</code> 或点光标旁的<a href="docs/showcase/selection-translate-browser.webp">悬浮译标</a>，可并排查看 Apple 离线（38 ms）与 DeepSeek 等模型的译文，也支持润色、纠错、解释和 <code>⌥↩</code> 回填。<a href="#selection-button-help">没看到译标？</a></sub><br/><br/>
+      <b>多引擎并行对照与润色</b><br/>
+      <sub>选中文字按 <code>⌥X</code> 或点悬浮译标，并排对比 Apple 离线（38 ms）与 DeepSeek 等模型的译文，也支持润色、纠错、解释和词典朗读。</sub><br/><br/>
       <a href="docs/showcase/stills/parallel-translate.png"><img src="docs/showcase/stills/parallel-translate.png" width="100%" alt="文本翻译小窗暗黑模式并行展示 Apple 离线翻译（38ms）与 DeepSeek（310ms），顶部提供翻译、润色、纠错、解释与回填"/></a>
     </td>
   </tr>
@@ -158,15 +172,15 @@ MSnip 没有引入第三方依赖，只调用 macOS 自带框架（AppKit、Scre
 </table>
 
 <details>
-<summary><b>展开更多操作实录（网页悬浮译标 · 截图双栏对照 · 录屏首尾裁剪 · 多图拼接成品 · 菜单栏最近截图）</b></summary>
+<summary><b>展开更多操作实录（多段落原位翻译 · 截图双栏对照 · 录屏首尾裁剪 · 多图拼接工作台 · 菜单栏最近截图）</b></summary>
 <br/>
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a id="划词翻译"></a>
-      <b>网页划词悬浮译标</b><br/>
-      <sub>在 Chrome 网页拖选句子，点击光标旁小译标即可在悬浮小窗里读离线译文。<a href="#selection-button-help">选了字却没看到译标？</a></sub><br/><br/>
-      <a href="docs/showcase/selection-translate-browser.webp"><img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="在网页选中 The trail opens at sunrise.，点击悬浮译标，小窗显示「这条小路在日出时开放。」"/></a>
+      <a id="多段落原位翻译"></a>
+      <b>多段落文档原位翻译</b><br/>
+      <sub>框选多段英文 API 文档按 <code>Y</code>，按原排版底色就地翻译并保留框外代码，按住鼠标随时切回对比原文。</sub><br/><br/>
+      <a href="docs/showcase/translate.gif"><img src="docs/showcase/translate.gif" width="100%" alt="框选 Shop API 多段落英文文档按 Y，译文自动匹配底色覆盖原位，按住鼠标对比原文"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="截图双栏翻译"></a>

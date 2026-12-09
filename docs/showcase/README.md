@@ -31,6 +31,7 @@ Recorded on a Mac in MSnip 1.1.4 using Apple offline translation. In Chrome or T
 | 操作 / Workflow | 中文界面 · English → 中文 | English UI · 中文 → English |
 | --- | --- | --- |
 | 在文本编辑中划词，点击译标 / Translate selected text in TextEdit | [划词翻译](selection-translate.webp) | [Selection translation](selection-translate-en.webp) |
+| 焦点输入框内按 **⌥⇧X**，零弹窗离线翻译并原地替换原文（保留 `⌘Z` 撤回） / Press **⌥⇧X** inside any focused input to translate & replace in place | [输入框原地替换](input-translate-replace.gif) | [Input translate & replace](input-translate-replace-en.gif) |
 | 截图框选后按 **Y**，原位覆盖离线译文并按住对比原文 / Translate in place with **Y**, hold to compare | [原位翻译](translate-in-place.gif) | [In-place translation](translate-in-place-en.gif) |
 | 截图框选后按 **⌥Y**，核对左边的原图与右边的原文、译文 / Compare the screenshot, recognized text and translation | [双栏对照](translate-side-by-side.gif) | [Side-by-side translation](translate-side-by-side-en.gif) |
 | 多引擎并行对照（Apple 离线 + DeepSeek）与润色 / 纠错 / 解释 / Parallel multi-engine comparison & LLM polish/fix/explain | [并行对照](stills/parallel-translate.png) | [Parallel comparison](stills/parallel-translate-en.png) |

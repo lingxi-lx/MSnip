@@ -114,9 +114,23 @@ Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sampl
       <a href="docs/showcase/translate-in-place-en.gif"><img src="docs/showcase/translate-in-place-en.gif" width="100%" alt="Selecting the Chinese FAQ on msnip.online and pressing Y translates it cleanly into English right in place"/></a>
     </td>
     <td width="50%" valign="top">
+      <a id="input-translate-replace"></a>
+      <b>Translate &amp; replace inside inputs</b><br/>
+      <sub>Type in GitHub, Slack, Mail or any focused text field and press <code>⌥⇧X</code> to translate and replace right in place — zero popups, full <code>⌘Z</code> undo, clipboard untouched.</sub><br/><br/>
+      <a href="docs/showcase/input-translate-replace-en.gif"><img src="docs/showcase/input-translate-replace-en.gif" width="100%" alt="Pressing ⌥⇧X inside a GitHub PR comment box translates and replaces the draft in place with Apple offline translation"/></a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a id="selection-translation"></a>
+      <b>Floating selection translate button</b><br/>
+      <sub>Drag across a sentence in Chrome or any editor and click the floating icon beside the cursor for instant Apple offline translation and <code>⌥↩</code> paste back. <a href="#selection-button-help">Button missing?</a></sub><br/><br/>
+      <a href="docs/showcase/selection-translate-browser.webp"><img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="Selecting a sentence in Chrome and clicking the floating button beside the cursor opens the offline translation popup"/></a>
+    </td>
+    <td width="50%" valign="top">
       <a id="parallel-translation"></a>
-      <b>Selection translation &amp; parallel engines</b><br/>
-      <sub>Press <code>⌥X</code> or click the <a href="docs/showcase/selection-translate-en.webp">floating button</a> to compare Apple offline (38 ms) and DeepSeek side by side, with Polish, Fix, Explain, and <code>⌥↩</code> paste back. <a href="#selection-button-help">Button missing?</a></sub><br/><br/>
+      <b>Parallel multi-engine translation &amp; polish</b><br/>
+      <sub>Press <code>⌥X</code> or click the floating button to compare Apple offline (38 ms) and DeepSeek side by side, with Polish, Fix, Explain, dictionary lookup, and TTS.</sub><br/><br/>
       <a href="docs/showcase/stills/parallel-translate-en.png"><img src="docs/showcase/stills/parallel-translate-en.png" width="100%" alt="Dark-mode text translation window comparing Apple Translation (38 ms) and DeepSeek (310 ms) side by side with Translate, Polish, Fix, Explain and Paste Back"/></a>
     </td>
   </tr>
@@ -156,15 +170,15 @@ Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sampl
 </table>
 
 <details>
-<summary><b>More workflows (Selection button · Side-by-side translation · Record &amp; trim · Collage output · Menu bar history)</b></summary>
+<summary><b>More workflows (Multi-paragraph in-place · Side-by-side translation · Record &amp; trim · Collage studio · Menu bar history)</b></summary>
 <br/>
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a id="selection-translation"></a>
-      <b>Floating selection button</b><br/>
-      <sub>Drag across a sentence in TextEdit or Chrome and click the floating button beside the cursor to read the offline translation. <a href="#selection-button-help">Button didn’t appear?</a></sub><br/><br/>
-      <a href="docs/showcase/selection-translate-en.webp"><img src="docs/showcase/selection-translate-en.webp" width="100%" alt="Selecting a sentence in TextEdit and clicking the floating button opens the offline translation popup"/></a>
+      <a id="multi-paragraph-translation"></a>
+      <b>Multi-paragraph in-place translation</b><br/>
+      <sub>Select multi-paragraph docs and press <code>Y</code> to paint translations over the original background while leaving code untouched; hold to compare.</sub><br/><br/>
+      <a href="docs/showcase/translate-en.gif"><img src="docs/showcase/translate-en.gif" width="100%" alt="Selecting a multi-paragraph API guide and pressing Y translates it cleanly in place while holding peeks back at the original"/></a>
     </td>
     <td width="50%" valign="top">
       <a id="side-by-side-translation"></a>
@@ -195,10 +209,10 @@ Recorded on macOS using [msnip.online](https://msnip.online/?lang=en) plus sampl
       <a href="docs/showcase/menu-bar-en.webp"><img src="docs/showcase/menu-bar-en.webp" width="100%" alt="The pointer moves from Translate Text / Selection to Recent Screenshots, revealing three map thumbnails, timestamps and dimensions"/></a>
     </td>
     <td width="50%" valign="top">
-      <a id="browser-selection"></a>
-      <b>Browser selection translation</b><br/>
-      <sub>Highlight text in Chrome and click the floating button beside the cursor to read the translation immediately.</sub><br/><br/>
-      <a href="docs/showcase/selection-translate-browser.webp"><img src="docs/showcase/selection-translate-browser.webp" width="100%" alt="Selecting a sentence in Chrome and clicking the floating button to translate"/></a>
+      <a id="editor-selection"></a>
+      <b>Editor selection translation</b><br/>
+      <sub>Highlight text in TextEdit or your editor and click the floating button beside the cursor to translate offline without touching your clipboard.</sub><br/><br/>
+      <a href="docs/showcase/selection-translate-en.webp"><img src="docs/showcase/selection-translate-en.webp" width="100%" alt="Selecting a sentence in TextEdit and clicking the floating button opens the offline translation popup"/></a>
     </td>
   </tr>
 </table>

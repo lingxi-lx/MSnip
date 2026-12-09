@@ -61,6 +61,29 @@ func testMilestone3To5Features() {
     reloaded.releaseShelfThumbnailCache()
     check(reloaded.shelfThumbnail(for: reloaded.entries[0]) != nil, "释放暂存架缩略图缓存后再次打开应能从磁盘无损重载")
     reloaded.clearAll()
+
+    // 刚截的图的大缩略图只留到写盘完成：从没打开过暂存架时不常驻；暂存架读过的照常缓存，闲置销毁时清空
+    let residentDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("MSnipTestHistResident-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: residentDir) }
+    let residentRing = CaptureHistoryRing(directoryURL: residentDir, maxCount: 15)
+    var residentEntries: [CaptureHistoryEntry] = []
+    for i in 0..<4 {
+        let frame = makeSolidFrame(width: 300 + i, height: 200, r: 0.2, g: 0.5, b: Double(i) / 4.0)
+        if let entry = residentRing.record(cgImage: frame, scaleFactor: 2.0) { residentEntries.append(entry) }
+    }
+    residentRing.flushPendingWrites()
+    check(residentEntries.count == 4, "应记录 4 张截图")
+    check(residentRing.residentShelfThumbnailCount == 0, "写盘完成后、暂存架没读过时不应常驻大缩略图，实际: \(residentRing.residentShelfThumbnailCount)")
+    check(residentRing.menuThumbnail(for: residentEntries[0]) != nil, "大缩略图不常驻后菜单图标仍应可用")
+    if let shelfThumb = residentRing.shelfThumbnail(for: residentEntries[0]) {
+        check(shelfThumb.size.width == 106 && shelfThumb.size.height == 62, "从磁盘重读的暂存架缩略图应为 212×124 @2x，实际: \(shelfThumb.size)")
+    } else {
+        check(false, "大缩略图不常驻后，暂存架仍应能从 thumb 文件读到")
+    }
+    check(residentRing.residentShelfThumbnailCount == 1, "暂存架读过的缩略图应照常缓存，实际: \(residentRing.residentShelfThumbnailCount)")
+    residentRing.releaseShelfThumbnailCache()
+    check(residentRing.residentShelfThumbnailCount == 0, "暂存架闲置销毁后不应再留大缩略图")
     check(reloaded.entries.isEmpty, "清空历史后列表应为空")
 
     // 2b) ClipboardImagePromise 延迟剪贴板提供器：按需兑现 PNG 与 Retina 逻辑尺寸 NSImage

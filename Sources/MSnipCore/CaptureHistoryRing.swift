@@ -116,7 +116,8 @@ public enum ToastDurationPolicy {
 
 /// 磁盘持久化的线程安全最近截图环形历史库：
 /// - 异步后台编码落盘，主线程 `record()` 亚毫秒返回；
-/// - 预烘焙 `212×124 px` 紧凑卡片缩略图供菜单栏与顶部暂存架零阻塞共用（不常驻全尺寸原图、不阻塞主线程等待 PNG 落盘）。
+/// - 预烘焙 `212×124 px` 紧凑卡片缩略图供菜单栏与顶部暂存架零阻塞共用（不常驻全尺寸原图、不阻塞主线程等待 PNG 落盘）；
+///   它只在写盘前留在内存，写完即丢，之后用到时再从 thumb 文件读。
 public final class CaptureHistoryRing: @unchecked Sendable {
     private static let ioQueue = DispatchQueue(label: "top.xy.msnip.history.io", qos: .utility)
 
@@ -131,6 +132,9 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     private let stateLock = NSLock()
     private var _entries: [CaptureHistoryEntry] = []
     private var inFlightImages: [UUID: CGImage] = [:]
+    /// 刚截的图预烘焙的大缩略图，只留到 thumb 文件写完；不放进 `thumbCache`，否则截图后没再打开过暂存架时会一直常驻（每张占 112 KB 位图内存）
+    private var inFlightThumbs: [UUID: CGImage] = [:]
+    /// 暂存架读过的大缩略图，暂存架闲置销毁时由 `releaseShelfThumbnailCache()` 清空
     private var thumbCache: [UUID: CGImage] = [:]
     private var menuIconCache: [UUID: NSImage] = [:]
 
@@ -168,6 +172,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
             let evicted = _entries.removeLast()
             evictedList.append(evicted)
             inFlightImages.removeValue(forKey: evicted.id)
+            inFlightThumbs.removeValue(forKey: evicted.id)
             thumbCache.removeValue(forKey: evicted.id)
             menuIconCache.removeValue(forKey: evicted.id)
         }
@@ -201,6 +206,12 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         }
     }
 
+    /// 内存里还留着的 212×124 大缩略图张数（写盘中的加暂存架读过的），供单测核对不会常驻
+    public var residentShelfThumbnailCount: Int {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return inFlightThumbs.count + thumbCache.count
+    }
+
     /// 顶部暂存架闲置销毁时释放 212×124 大卡片缩略图缓存（磁盘 thumb 文件仍在，下次悬停毫秒级重读）
     public func releaseShelfThumbnailCache() {
         stateLock.lock()
@@ -225,13 +236,14 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         stateLock.lock()
         guard _maxCount > 0 else { stateLock.unlock(); return nil }
         inFlightImages[id] = cgImage
-        if let thumbCG { thumbCache[id] = thumbCG }
+        if let thumbCG { inFlightThumbs[id] = thumbCG }
         if let menuNS { menuIconCache[id] = menuNS }
         _entries.insert(entry, at: 0)
         while _entries.count > _maxCount {
             let evicted = _entries.removeLast()
             evictedList.append(evicted)
             inFlightImages.removeValue(forKey: evicted.id)
+            inFlightThumbs.removeValue(forKey: evicted.id)
             thumbCache.removeValue(forKey: evicted.id)
             menuIconCache.removeValue(forKey: evicted.id)
         }
@@ -261,6 +273,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
             if let self {
                 self.stateLock.lock()
                 self.inFlightImages.removeValue(forKey: id)
+                self.inFlightThumbs.removeValue(forKey: id)
                 self.stateLock.unlock()
             }
         }
@@ -301,7 +314,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     public func menuThumbnail(for entry: CaptureHistoryEntry) -> NSImage? {
         stateLock.lock()
         if let cached = menuIconCache[entry.id] { stateLock.unlock(); return cached }
-        let cachedThumb = thumbCache[entry.id]
+        let cachedThumb = thumbCache[entry.id] ?? inFlightThumbs[entry.id]
         let pendingFull = inFlightImages[entry.id]
         stateLock.unlock()
 
@@ -338,6 +351,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     private func resolveThumbCG(for entry: CaptureHistoryEntry) -> CGImage? {
         stateLock.lock()
         if let cached = thumbCache[entry.id] { stateLock.unlock(); return cached }
+        if let pendingThumb = inFlightThumbs[entry.id] { stateLock.unlock(); return pendingThumb }
         let pendingFull = inFlightImages[entry.id]
         stateLock.unlock()
 
@@ -374,7 +388,8 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         guard let idx = _entries.firstIndex(where: { $0.id == id }) else { stateLock.unlock(); return }
         let removed = _entries.remove(at: idx)
         let snapshot = _entries
-        inFlightImages.removeValue(forKey: id); thumbCache.removeValue(forKey: id); menuIconCache.removeValue(forKey: id)
+        inFlightImages.removeValue(forKey: id); inFlightThumbs.removeValue(forKey: id)
+        thumbCache.removeValue(forKey: id); menuIconCache.removeValue(forKey: id)
         stateLock.unlock()
 
         let dirURL = directoryURL, idxURL = indexURL
@@ -390,7 +405,8 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         let dirURL = directoryURL, idxURL = indexURL
         stateLock.lock()
         let toDelete = _entries
-        _entries.removeAll(); inFlightImages.removeAll(); thumbCache.removeAll(); menuIconCache.removeAll()
+        _entries.removeAll(); inFlightImages.removeAll(); inFlightThumbs.removeAll()
+        thumbCache.removeAll(); menuIconCache.removeAll()
         stateLock.unlock()
 
         Self.ioQueue.async {

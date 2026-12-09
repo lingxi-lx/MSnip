@@ -19,6 +19,11 @@ enum DiagnosticLogging {
             MSnipLog.error(.app, "Uncaught exception \(exception.name.rawValue): \(exception.reason ?? "no reason")")
             MSnipLog.flush()
         }
+    }
+
+    /// 必须在 `NSApplication.shared` 初始化之后调用，避免在 AppKit 就绪前访问 `NSScreen.screens`
+    @MainActor
+    static func logLaunchEnvironment() {
         let info = Bundle.main.infoDictionary ?? [:]
         let ver = (info["CFBundleShortVersionString"] as? String) ?? "dev"
         let build = (info["CFBundleVersion"] as? String) ?? "1"

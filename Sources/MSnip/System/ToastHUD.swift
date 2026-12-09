@@ -58,10 +58,11 @@ enum ToastHUD {
         near screenPoint: NSPoint? = nil,
         actionTitle: String? = nil,
         compact: Bool = false,
+        logFailure: Bool? = nil,
         onAction: (() -> Void)? = nil
     ) {
-        // 只记录失败类提示：普通提示可能携带二维码、取色等用户内容
-        if DiagnosticLogText.looksLikeFailure(message) {
+        // 只记录失败类提示：普通提示可能携带二维码、窗口名、取色等用户内容；调用方可显式传 logFailure 覆盖自动判定
+        if logFailure ?? DiagnosticLogText.looksLikeFailure(message) {
             MSnipLog.warning(.ui, "Toast: \(message)\(subtitle.map { " — \($0)" } ?? "")")
         }
         dismissImmediate()

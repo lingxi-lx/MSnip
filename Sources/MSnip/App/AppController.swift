@@ -76,6 +76,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DiagnosticLogging.logLaunchEnvironment()
         AppAppearanceCoordinator.shared.start(initialMode: config.appearanceMode) { [weak self] mode in
             guard let self else { return }
             self.config.appearanceMode = mode

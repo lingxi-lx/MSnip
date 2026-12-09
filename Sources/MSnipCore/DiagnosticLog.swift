@@ -26,16 +26,30 @@ public enum DiagnosticLogText {
     public static let maxMessageLength = 600
 
     private static let secretPatterns: [(NSRegularExpression, String)] = ([
-        (#"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+"#, "Bearer <redacted>"),
+        (#"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"#, "$1 <redacted>"),
+        (#"\b(?:https?|wss?)://[^\s"'”’)>\]，。；：]+"#, "<redacted-url>"),
         (#"\bsk-[A-Za-z0-9_-]{8,}"#, "sk-<redacted>"),
         (#"\bAIza[0-9A-Za-z_-]{20,}"#, "<redacted-key>"),
         (#"(?i)\b(api[_-]?key|access[_-]?token|token|secret|password|key)=[^&\s]+"#, "$1=<redacted>"),
-        (#"\b[A-Za-z0-9_-]{32,}\b"#, "<redacted-token>")
+        // 仅遮盖含数字的 32 位以上随机令牌，避免误伤纯字母的 Cocoa/Swift 错误常量名
+        (#"\b(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{32,}\b"#, "<redacted-token>")
     ] as [(String, String)]).compactMap { pattern, template in
         (try? NSRegularExpression(pattern: pattern)).map { ($0, template) }
     }
 
-    /// 写盘前的统一脱敏：用户主目录折叠为 `~`、遮盖疑似密钥/令牌、换行压成单行并截断超长内容
+    private static let defaultHomeNormalized: String = {
+        let h = NSHomeDirectory()
+        return h.hasSuffix("/") ? String(h.dropLast()) : h
+    }()
+
+    private static let defaultHomeRegex: NSRegularExpression? = makeHomeRegex(for: defaultHomeNormalized)
+
+    private static func makeHomeRegex(for normalizedHome: String) -> NSRegularExpression? {
+        guard normalizedHome.count > 1 else { return nil }
+        return try? NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: normalizedHome) + #"(?=/|$|[\s"'”’),;:])"#)
+    }
+
+    /// 写盘前的统一脱敏：用户主目录折叠为 `~`、遮盖接口 URL 与疑似密钥/令牌、换行压成单行并截断超长内容
     public static func sanitize(_ raw: String, homeDirectory: String = NSHomeDirectory()) -> String {
         var s = raw
             .replacingOccurrences(of: "\r\n", with: " ")
@@ -43,8 +57,8 @@ public enum DiagnosticLogText {
             .replacingOccurrences(of: "\r", with: " ")
             .replacingOccurrences(of: "\t", with: " ")
         let home = homeDirectory.hasSuffix("/") ? String(homeDirectory.dropLast()) : homeDirectory
-        if home.count > 1,
-           let homeRegex = try? NSRegularExpression(pattern: NSRegularExpression.escapedPattern(for: home) + #"(?=/|$|[\s"'”’),;:])"#) {
+        let homeRegex = (home == defaultHomeNormalized) ? defaultHomeRegex : makeHomeRegex(for: home)
+        if let homeRegex {
             s = homeRegex.stringByReplacingMatches(in: s, options: [], range: NSRange(s.startIndex..., in: s), withTemplate: "~")
         }
         for (regex, template) in secretPatterns {
@@ -61,6 +75,7 @@ public enum DiagnosticLogText {
 
     /// 判断一条用户可见提示是否在报告失败（只有失败提示会写入日志，普通提示可能含二维码等用户内容）
     public static func looksLikeFailure(_ message: String) -> Bool {
+        if message.trimmingCharacters(in: .whitespaces).hasPrefix("✓") { return false }
         if failureMarkers.contains(where: { message.contains($0) }) { return true }
         let lower = message.lowercased()
         return englishFailureMarkers.contains { lower.contains($0) }
@@ -85,6 +100,7 @@ public enum DiagnosticLogText {
         return parts.joined(separator: " · ")
     }
 
+    private static let formatterLock = NSLock()
     private static let timestampFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -102,11 +118,14 @@ public enum DiagnosticLogText {
     ) -> String {
         let stamp: String
         if timeZone == .current {
+            formatterLock.lock()
+            timestampFormatter.timeZone = .current
             stamp = timestampFormatter.string(from: date)
+            formatterLock.unlock()
         } else {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = timestampFormatter.dateFormat
+            f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS ZZZZZ"
             f.timeZone = timeZone
             stamp = f.string(from: date)
         }
@@ -138,6 +157,25 @@ public final class DiagnosticLogFile: @unchecked Sendable {
         queue.async { [self] in write(line) }
     }
 
+    /// 在串行写盘队列内取时间并格式化，确保落盘行序与时间戳严格一致
+    public func appendEntry(level: MSnipLogLevel, category: MSnipLogCategory, message: String) {
+        queue.async { [self] in
+            write(DiagnosticLogText.formatLine(date: Date(), level: level, category: category, message: message))
+        }
+    }
+
+    /// 清空当前与备份日志文件，下次写入时自动重建
+    public func clear() {
+        queue.sync {
+            try? handle?.close()
+            handle = nil
+            currentSize = 0
+            let fm = FileManager.default
+            try? fm.removeItem(at: url)
+            try? fm.removeItem(at: rotatedURL)
+        }
+    }
+
     /// 等待此前排队的写入全部落盘（导出诊断信息、进程退出或捕获到未处理异常时调用）
     public func flush() {
         queue.sync {}
@@ -155,6 +193,15 @@ public final class DiagnosticLogFile: @unchecked Sendable {
     private func write(_ line: String) {
         var data = line.data(using: .utf8) ?? Data()
         data.append(0x0A)
+        // 若日志文件被外部删除（如访达手删或系统清理工具清理），关闭幽灵 fd 并自动重建
+        if let h = handle {
+            var st = stat()
+            if fstat(h.fileDescriptor, &st) != 0 || st.st_nlink == 0 {
+                try? h.close()
+                handle = nil
+                currentSize = 0
+            }
+        }
         if handle == nil { openOrCreate() }
         if currentSize > 0, currentSize + data.count > maxBytes { rotate() }
         guard let handle else { return }
@@ -176,6 +223,8 @@ public final class DiagnosticLogFile: @unchecked Sendable {
         )
         if !fm.fileExists(atPath: url.path) {
             fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        } else {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
         guard let h = try? FileHandle(forWritingTo: url) else { return }
         currentSize = Int((try? h.seekToEnd()) ?? 0)
@@ -244,6 +293,6 @@ public enum MSnipLog {
     private static func write(_ level: MSnipLogLevel, _ category: MSnipLogCategory, _ message: String) {
         let text = DiagnosticLogText.sanitize(message)
         Logger(subsystem: subsystem, category: category.rawValue).log(level: level.osLogType, "\(text, privacy: .public)")
-        currentFile?.append(DiagnosticLogText.formatLine(date: Date(), level: level, category: category, message: text))
+        currentFile?.appendEntry(level: level, category: category, message: text)
     }
 }

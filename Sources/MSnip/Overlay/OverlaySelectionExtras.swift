@@ -367,7 +367,7 @@ extension OverlayView {
         }
         deactivateInPlaceTranslate()
         selection = hit.localRect
-        ToastHUD.show(message: L("已对齐窗口：%@（⌥+点击可直出透明阴影图）", hit.ownerName.isEmpty ? L("当前窗口") : hit.ownerName))
+        ToastHUD.show(message: L("已对齐窗口：%@（⌥+点击可直出透明阴影图）", hit.ownerName.isEmpty ? L("当前窗口") : hit.ownerName), logFailure: false)
     }
 }
 
@@ -385,12 +385,13 @@ enum BarcodeResultPresenter {
                 message: parsed.copiedToastMessage,
                 subtitle: OverlayQRBannerView.compactDisplayTitle(for: parsed),
                 actionTitle: "\(openLabel) ↗",
-                compact: true
+                compact: true,
+                logFailure: false
             ) {
                 NSWorkspace.shared.open(url)
             }
         } else {
-            ToastHUD.show(message: parsed.copiedToastMessage, subtitle: parsed.detailText, compact: true)
+            ToastHUD.show(message: parsed.copiedToastMessage, subtitle: parsed.detailText, compact: true, logFailure: false)
         }
     }
 
@@ -438,7 +439,7 @@ enum BarcodeResultPresenter {
                 copyItem.target = proxy
                 copyItem.tag = proxy.register {
                     ClipboardAndSave.copyText(parsed.primaryCopyValue)
-                    ToastHUD.show(message: parsed.copiedToastMessage, subtitle: OverlayQRBannerView.compactDisplayTitle(for: parsed), compact: true)
+                    ToastHUD.show(message: parsed.copiedToastMessage, subtitle: OverlayQRBannerView.compactDisplayTitle(for: parsed), compact: true, logFailure: false)
                 }
                 menu.addItem(copyItem)
             } else {
@@ -451,7 +452,7 @@ enum BarcodeResultPresenter {
                 item.image = MSnipUITheme.menuSymbol(parsed.symbolName)
                 item.tag = proxy.register {
                     ClipboardAndSave.copyText(parsed.primaryCopyValue)
-                    ToastHUD.show(message: parsed.copiedToastMessage, subtitle: parsed.detailText, compact: true)
+                    ToastHUD.show(message: parsed.copiedToastMessage, subtitle: parsed.detailText, compact: true, logFailure: false)
                 }
                 menu.addItem(item)
             }

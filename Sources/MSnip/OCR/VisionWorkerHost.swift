@@ -91,7 +91,10 @@ final class VisionWorkerClient: @unchecked Sendable {
             signal(SIGPIPE, SIG_IGN)
             sigPipeIgnored = true
         }
-        guard let rgba = VisionWorkerCodec.extractRGBA(from: image) else { return nil }
+        guard let rgba = VisionWorkerCodec.extractRGBA(from: image) else {
+            MSnipLog.warning(.ocr, "Vision worker RGBA extract failed (\(image.width)×\(image.height)); falling back in-process")
+            return nil
+        }
         let header = VisionWorkerRequestHeader(
             op: op,
             exactCodeMode: exactCodeMode,
@@ -101,21 +104,46 @@ final class VisionWorkerClient: @unchecked Sendable {
             payloadLength: rgba.data.count
         ).encode()
 
-        // 最多尝试 2 次：首次命中闲置已退出的子进程时静默拉起新进程重试
-        for _ in 0..<2 {
+        // 最多尝试 2 次：首次命中闲置已退出的子进程时静默拉起新进程重试；异常退出或重试仍失败时记入诊断日志
+        var lastStage = "unknown"
+        for attempt in 0..<2 {
             guard let (inFD, outFD) = ensureWorkerLocked() else { return nil }
             let wrote = VisionPipeIO.writeAll(fd: inFD, data: header, timeoutMs: 10_000)
                 && VisionPipeIO.writeAll(fd: inFD, data: rgba.data, timeoutMs: 15_000)
-            if wrote,
-               let respHdr = VisionPipeIO.readExact(fd: outFD, count: VisionWorkerResponse.headerByteSize, timeoutMs: 30_000),
-               let parsed = VisionWorkerResponse.decodeHeader(respHdr), parsed.ok,
-               let body = VisionPipeIO.readExact(fd: outFD, count: parsed.payloadLength, timeoutMs: 15_000),
-               let resp = VisionWorkerResponse.decodeBody(body) {
-                return resp
+            if !wrote {
+                lastStage = "pipe-write"
+            } else if let respHdr = VisionPipeIO.readExact(fd: outFD, count: VisionWorkerResponse.headerByteSize, timeoutMs: 30_000) {
+                if let parsed = VisionWorkerResponse.decodeHeader(respHdr), parsed.ok {
+                    if let body = VisionPipeIO.readExact(fd: outFD, count: parsed.payloadLength, timeoutMs: 15_000) {
+                        if let resp = VisionWorkerResponse.decodeBody(body) {
+                            return resp
+                        }
+                        lastStage = "decode-body"
+                    } else {
+                        lastStage = "read-body"
+                    }
+                } else {
+                    lastStage = "decode-header"
+                }
+            } else {
+                lastStage = "read-header"
             }
+            let exitDetail = workerExitDetailLocked()
             teardownLocked()
+            if attempt == 0 && exitDetail == "idle-exit" { continue }
+            if attempt == 1 || exitDetail != "running" {
+                MSnipLog.warning(.ocr, "Vision worker failed op=\(op.rawValue) stage=\(lastStage) worker=\(exitDetail) attempt=\(attempt + 1); \(attempt == 0 ? "retrying" : "falling back in-process")")
+            }
         }
         return nil
+    }
+
+    private func workerExitDetailLocked() -> String {
+        guard let proc = process else { return "none" }
+        if proc.isRunning { return "running" }
+        if proc.terminationReason == .exit && proc.terminationStatus == 0 { return "idle-exit" }
+        let reason = proc.terminationReason == .uncaughtSignal ? "signal" : "exit"
+        return "\(reason)#\(proc.terminationStatus)"
     }
 
     private func ensureWorkerLocked() -> (Int32, Int32)? {

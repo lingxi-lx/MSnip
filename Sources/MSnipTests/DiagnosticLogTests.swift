@@ -23,6 +23,17 @@ func testDiagnosticLog() {
     check(DiagnosticLogText.sanitize("hotkey=⌥A forceTap=true", homeDirectory: home) == "hotkey=⌥A forceTap=true",
           "普通的 key=value 设置项不应被误判为密钥")
 
+    // 接口 URL、Basic 凭据应脱敏，同时保留纯字母的 Cocoa/Swift 长错误常量名
+    let urlMsg = DiagnosticLogText.sanitize(
+        "POST https://private-relay.corp.internal:8443/v1/chat/completions?token=abc Basic dXNlcjpwYXNz NSURLErrorServerCertificateUntrusted",
+        homeDirectory: home
+    )
+    for leaked in ["private-relay.corp.internal", "completions", "dXNlcjpwYXNz"] {
+        check(!urlMsg.contains(leaked), "私有接口地址或 Basic 凭据不应写入日志: \(leaked) → \(urlMsg)")
+    }
+    check(urlMsg.contains("<redacted-url>") && urlMsg.contains("Basic <redacted>"), "URL 与 Basic 凭据应按约定脱敏，实际: \(urlMsg)")
+    check(urlMsg.contains("NSURLErrorServerCertificateUntrusted"), "不含数字的纯字母长错误常量名不应被误杀，实际: \(urlMsg)")
+
     let multi = DiagnosticLogText.sanitize("line1\nline2\r\nline3\tend", homeDirectory: home)
     check(multi == "line1 line2 line3 end", "多行消息应压成单行，避免伪造日志行，实际: \(multi)")
     let long = DiagnosticLogText.sanitize(String(repeating: "长", count: 2000), homeDirectory: home)
@@ -36,6 +47,7 @@ func testDiagnosticLog() {
     check(DiagnosticLogText.looksLikeFailure("Failed to save the image") && DiagnosticLogText.looksLikeFailure("Window capture failed. Check permissions"),
           "英文界面的失败提示同样应记录")
     check(!DiagnosticLogText.looksLikeFailure("✓ Copied to the clipboard"), "英文成功提示不应记录")
+    check(!DiagnosticLogText.looksLikeFailure("✓ 已复制：Error 500 排查链接"), "以 ✓ 开头的成功提示即便含失败词也不应误判")
 
     // 3) 错误摘要：域#码 + 底层错误 + 描述；Swift 枚举错误保留 case 名
     let underlying = NSError(domain: NSPOSIXErrorDomain, code: 13)
@@ -88,4 +100,22 @@ func testDiagnosticLog() {
     reopened.append("after-reopen")
     reopened.flush()
     check(reopened.recentLines(limit: 2) == [recent.last ?? "", "after-reopen"], "重启后应接着已有日志续写")
+
+    // 7) 外部删除日志文件后应自动检测幽灵 fd 并重建，且恢复 0600 权限
+    try? fm.removeItem(at: logURL)
+    check(!fm.fileExists(atPath: logURL.path), "前置条件：日志文件已从外部删除")
+    reopened.appendEntry(level: .info, category: .app, message: "after-external-delete")
+    reopened.flush()
+    check(fm.fileExists(atPath: logURL.path), "外部删除后下次写入应自动重建日志文件")
+    let rebuiltLines = reopened.recentLines(limit: 1)
+    check(rebuiltLines.first?.hasSuffix("[INFO] [app] after-external-delete") == true, "重建后应正常落盘新日志，实际: \(rebuiltLines)")
+    let rebuiltPerms = ((try? fm.attributesOfItem(atPath: logURL.path)[.posixPermissions]) as? NSNumber)?.int16Value ?? 0
+    check(rebuiltPerms == 0o600, "重建后的日志文件权限应保持 0600，实际: \(String(rebuiltPerms, radix: 8))")
+
+    // 8) 清空日志后当前与备份文件均应移除，后续写入可重新创建
+    reopened.clear()
+    check(!fm.fileExists(atPath: logURL.path) && !fm.fileExists(atPath: reopened.rotatedURL.path), "clear 后当前与备份日志文件均应删除")
+    reopened.append("after-clear")
+    reopened.flush()
+    check(reopened.recentLines(limit: 5) == ["after-clear"], "clear 后再次写入应正常落盘")
 }

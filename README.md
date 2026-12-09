@@ -315,39 +315,6 @@ MSnip lives in the menu bar and stays out of the Dock, with zero third-party dep
   - **Math**: vision LLMs, SimpleTex, Mathpix or basic offline symbol recognition, previewed instantly with offline MathML and typeset with KaTeX when online.
 - **Shortcuts & conflict takeover**: 4 built-in global presets (Left-hand `⌥A` / `⌥S` by default, plus Number keys, F-keys and Classic), with custom recording, conflict scanning and priority takeover in Settings › Shortcuts.
 
-<details>
-<summary><b>Shortcuts inside the capture overlay and pins</b></summary>
-
-#### Capture overlay (every single key can be changed in Settings)
-
-| Key / gesture | Action |
-| :--- | :--- |
-| Move / scroll / `[` `]` | Smart snapping; move between control, region, window and full screen |
-| `U` | Turn smart snapping off / on for this capture (drag to select while it is off) |
-| `Enter` / `C` / double-click | Copy to the clipboard and finish (`⇧⌘C` / `⌥↩` always attach a temporary file path) |
-| `S` / `⌘S` (add `⇧` for Save As) | Save to the default folder / open Save As |
-| `P` | Pin to desktop |
-| `F` / `⇧↩` (add `⌥` for single window) | Align to the window underneath / capture a single window with shadow |
-| `B` / `J` (or scroll the right-edge pill icons) | Corner radius / quick watermark (add `⌥` to reset or turn off; scroll watermark for size, `⌥-scroll` for opacity) |
-| `1`–`9` / `R` `A` `D` `W` `N` `M` `E` | Rectangle / ellipse, arrow, pen / highlighter, text, steps, mosaic / blur, spotlight, eraser |
-| `T` / `⇧T` / `Y` | Extract text (auto picks silent copy or side by side by area size; add `⌥` for the other mode) / math recognition / translate a screenshot (in place by default, add `⌥` to switch to the other view) |
-| `L` / `V` | Scrolling capture / record area |
-| `Z` / `X` / `I` / `Tab` | Pixel ruler / copy coordinates / color picker / switch color format |
-
-#### Pins
-
-| Key / gesture | Action |
-| :--- | :--- |
-| Drag any corner or edge | Resize proportionally |
-| Scroll / `⌘ + scroll` / `⌥ + scroll` | Zoom / opacity / glow strength |
-| Select text / drag empty space / `⌥ + drag` | Select text in the image; dragging snaps to other pins (hold `⌥` to turn snapping off) |
-| `⌘ + drag` | Drag the image out as a `.png` file into a chat, browser or Finder |
-| `⌘S` / `⇧⌘S` / `↓` on the floating bar | Save to the default folder / Save As |
-| `E` / `C` / `R` / `H` / `P` | Annotate / crop / rotate 90° clockwise / flip horizontally / click-through |
-| `T` / `Y` / `Esc` | Extract text / translate / close the pin |
-
-</details>
-
 ## FAQ
 
 <details>

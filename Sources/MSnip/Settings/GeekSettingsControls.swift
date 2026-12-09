@@ -477,7 +477,7 @@ extension TranslationSettingsWindow {
 
 // MARK: - 极客风格进度滑块控件
 
-/// 极客设置页连续可拖拽进度滑条（`0%` 显示为「关闭」，支持点击/拖拽实时预览、松手提交、滚轮微调与双击复位默认）
+/// 极客设置页连续可拖拽进度滑条（`0%` 显示为「关闭」，支持点击/拖拽实时预览、松手提交与双击复位默认；不拦截滚轮，避免滚动设置页时误触）
 final class GeekProgressSlider: NSView {
     var value: CGFloat = 0.45 {
         didSet {
@@ -566,19 +566,6 @@ final class GeekProgressSlider: NSView {
         value = next
         onChange?(next)
         onCommit?(next)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        let delta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
-        guard abs(delta) > 0.01 else { return }
-        let step: CGFloat = delta > 0 ? 0.02 : -0.02
-        let pct = (min(1.0, max(0.0, value + step)) * 100.0).rounded()
-        let next = pct <= 1.0 ? 0.0 : pct / 100.0
-        if abs(next - value) > 0.001 {
-            value = next
-            onChange?(next)
-            onCommit?(next)
-        }
     }
 
     override func draw(_ dirtyRect: NSRect) {

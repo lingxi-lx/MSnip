@@ -92,33 +92,36 @@ private func testVisionModelPreparation() {
     typealias Rec = VisionModelPreparationRecord
     check(Rec.needsPreparation(.text, record: nil, currentBuild: "26B123", cacheDirPresent: true), "没有记录时需要准备")
 
-    let ready = Rec(osBuild: "26B123", groups: [.text, .formula], cacheDirSeen: true)
+    let ready = Rec(osBuild: "26B123", textReady: true, formulaReady: true, cacheDirSeen: true)
     check(Rec(serialized: ready.serialized) == ready, "准备记录往返序列化一致")
     check(ready.serialized == "26B123|formula,text|1", "分组按名称排序存储")
+    check(Rec(osBuild: "26B123", textReady: true).serialized == "26B123|text|0" && Rec(osBuild: "26B123", formulaReady: true).serialized == "26B123|formula|0"
+          && Rec(osBuild: "26B123").serialized == "26B123||0", "只准备了一组或都没准备时的存储格式")
+    check(Rec(serialized: "26B123||1") == Rec(osBuild: "26B123", cacheDirSeen: true), "没有分组的记录也能读回")
     check(Rec(serialized: "") == nil && Rec(serialized: "26B123|text") == nil, "残缺记录视为没有记录")
-    check(Rec(serialized: "26B123|text,bogus|0") == Rec(osBuild: "26B123", groups: [.text]), "未知分组被忽略")
+    check(Rec(serialized: "26B123|text,bogus|0") == Rec(osBuild: "26B123", textReady: true), "未知分组被忽略")
 
     check(!Rec.needsPreparation(.text, record: ready, currentBuild: "26B123", cacheDirPresent: true), "同一系统版本、缓存还在时不用再准备")
     check(Rec.needsPreparation(.text, record: ready, currentBuild: "26C45", cacheDirPresent: true), "升级系统后要重新准备")
     check(Rec.needsPreparation(.text, record: ready, currentBuild: "26B123", cacheDirPresent: false), "缓存被清理工具清掉后要重新准备")
-    let textOnly = Rec(osBuild: "26B123", groups: [.text], cacheDirSeen: true)
+    let textOnly = Rec(osBuild: "26B123", textReady: true, cacheDirSeen: true)
     check(Rec.needsPreparation(.formula, record: textOnly, currentBuild: "26B123", cacheDirPresent: true), "公式模型单独编译，没准备过就要等")
-    let noDir = Rec(osBuild: "26B123", groups: [.text], cacheDirSeen: false)
+    let noDir = Rec(osBuild: "26B123", textReady: true, cacheDirSeen: false)
     check(!Rec.needsPreparation(.text, record: noDir, currentBuild: "26B123", cacheDirPresent: false), "从没见过缓存目录（如 Intel 版）时不按目录判断")
 
     let afterUpgrade = Rec.marking(.text, record: ready, currentBuild: "26C45", cacheDirPresent: true)
-    check(afterUpgrade == Rec(osBuild: "26C45", groups: [.text], cacheDirSeen: true), "升级系统后丢弃旧版本的分组")
+    check(afterUpgrade == Rec(osBuild: "26C45", textReady: true, cacheDirSeen: true), "升级系统后丢弃旧版本的分组")
     let sameBuild = Rec.marking(.text, record: ready, currentBuild: "26B123", cacheDirPresent: true)
-    check(sameBuild.groups == [.text, .formula], "同一版本上补记分组时保留已有的")
-    let wiped = Rec.marking(.formula, record: Rec(osBuild: "26B123", groups: [.text], cacheDirSeen: true), currentBuild: "26B123", cacheDirPresent: false)
-    check(wiped.groups == [.formula], "缓存目录没了时丢弃之前的分组")
+    check(sameBuild.textReady && sameBuild.formulaReady, "同一版本上补记分组时保留已有的")
+    let wiped = Rec.marking(.formula, record: Rec(osBuild: "26B123", textReady: true, cacheDirSeen: true), currentBuild: "26B123", cacheDirPresent: false)
+    check(!wiped.textReady && wiped.formulaReady, "缓存目录没了时丢弃之前的分组")
     check(wiped.cacheDirSeen && Rec.needsPreparation(.formula, record: wiped, currentBuild: "26B123", cacheDirPresent: false),
           "缓存刚被清掉、内存里的子进程答完一次后，目录没重建前仍按需要编译处理")
     // 缓存被清掉后先作废全部分组；识字重新编译把目录建回来以后，公式仍要重新编译
     let invalidated = Rec.validated(ready, currentBuild: "26B123", cacheDirPresent: false)
-    check(invalidated == Rec(osBuild: "26B123", groups: [], cacheDirSeen: true), "发现缓存被清掉时作废全部分组并保留「见过目录」")
+    check(invalidated == Rec(osBuild: "26B123", cacheDirSeen: true), "发现缓存被清掉时作废全部分组并保留「见过目录」")
     let textRebuilt = Rec.marking(.text, record: invalidated, currentBuild: "26B123", cacheDirPresent: true)
-    check(textRebuilt.groups == [.text] && Rec.needsPreparation(.formula, record: textRebuilt, currentBuild: "26B123", cacheDirPresent: true),
+    check(textRebuilt.textReady && !textRebuilt.formulaReady && Rec.needsPreparation(.formula, record: textRebuilt, currentBuild: "26B123", cacheDirPresent: true),
           "识字重新编好后，被清掉的公式模型仍算没准备好")
     check(Rec.validated(nil, currentBuild: "26B123", cacheDirPresent: false) == Rec(osBuild: "26B123"), "没有记录时从空记录开始")
     check(Rec.validated(ready, currentBuild: "26B123", cacheDirPresent: true) == ready, "一切正常时记录不变，不重复写入")

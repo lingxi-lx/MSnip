@@ -274,7 +274,7 @@ public enum VisionWorkerCodec {
 
 /// 离线识字模型分组：系统第一次用到某组模型时要先编译（在系统的 ANECompilerService 里进行，本机实测识字约 21 秒、公式约 16 秒），
 /// 编译结果按 macOS 版本缓存在 `~/Library/Caches/<应用>/com.apple.e5rt.e5bundlecache/<系统版本号>`，之后新起的子进程直接复用。
-public enum VisionModelGroup: String, CaseIterable, Sendable {
+public enum VisionModelGroup: Sendable {
     /// 识字、一键隐码与扫码共用的文字检测 / 识别与条码模型
     case text
     /// 公式识别额外用到的模型
@@ -284,34 +284,47 @@ public enum VisionModelGroup: String, CaseIterable, Sendable {
         self = op == .formula ? .formula : .text
     }
 
+    /// 日志与存储里的名称
+    public var name: String { self == .formula ? "formula" : "text" }
+
     /// 这个请求成功后能否说明本组模型已编译好（单独扫码不经过文字模型）
     public static func provesPrepared(op: VisionWorkerOp) -> Bool { op != .barcodes }
 }
 
-/// 本机已为哪个系统版本准备好哪些模型（存在 UserDefaults，导出配置不带走）
+/// 本机已为哪个系统版本准备好哪些模型（存在 UserDefaults，导出配置不带走）。
+/// 只有两组，用两个开关而不是 `Set`：集合与排序的泛型特化在 `-Osize` 下要多出约 6 KB 代码
 public struct VisionModelPreparationRecord: Equatable, Sendable {
     public var osBuild: String
-    public var groups: Set<VisionModelGroup>
+    public var textReady: Bool
+    public var formulaReady: Bool
     /// 准备好时系统的编译缓存目录是否存在：存在过才把「目录没了」当成缓存被清理，以后系统换了缓存位置也不会每次都重新准备
     public var cacheDirSeen: Bool
 
-    public init(osBuild: String, groups: Set<VisionModelGroup> = [], cacheDirSeen: Bool = false) {
+    public init(osBuild: String, textReady: Bool = false, formulaReady: Bool = false, cacheDirSeen: Bool = false) {
         self.osBuild = osBuild
-        self.groups = groups
+        self.textReady = textReady
+        self.formulaReady = formulaReady
         self.cacheDirSeen = cacheDirSeen
     }
 
-    /// 存储格式：`系统版本号|分组,分组|缓存目录是否见过(0/1)`
+    /// 存储格式：`系统版本号|分组,分组|缓存目录是否见过(0/1)`，分组按名称排序（formula 在前）
     public init?(serialized: String) {
-        let parts = serialized.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        let parts = serialized.split(separator: "|", omittingEmptySubsequences: false)
         guard parts.count == 3, !parts[0].isEmpty else { return nil }
-        osBuild = parts[0]
-        groups = Set(parts[1].split(separator: ",").compactMap { VisionModelGroup(rawValue: String($0)) })
+        osBuild = String(parts[0])
+        let names = parts[1].split(separator: ",")
+        textReady = names.contains("text")
+        formulaReady = names.contains("formula")
         cacheDirSeen = parts[2] == "1"
     }
 
     public var serialized: String {
-        "\(osBuild)|\(groups.map(\.rawValue).sorted().joined(separator: ","))|\(cacheDirSeen ? "1" : "0")"
+        let names = formulaReady ? (textReady ? "formula,text" : "formula") : (textReady ? "text" : "")
+        return osBuild + "|" + names + "|" + (cacheDirSeen ? "1" : "0")
+    }
+
+    public func isPrepared(_ group: VisionModelGroup) -> Bool {
+        group == .formula ? formulaReady : textReady
     }
 
     /// 按当前系统版本与缓存目录校正记录：系统版本变了或缓存目录被清掉时，已准备好的分组全部作废。
@@ -333,7 +346,7 @@ public struct VisionModelPreparationRecord: Equatable, Sendable {
     public static func needsPreparation(
         _ group: VisionModelGroup, record: VisionModelPreparationRecord?, currentBuild: String, cacheDirPresent: Bool
     ) -> Bool {
-        !validated(record, currentBuild: currentBuild, cacheDirPresent: cacheDirPresent).groups.contains(group)
+        !validated(record, currentBuild: currentBuild, cacheDirPresent: cacheDirPresent).isPrepared(group)
     }
 
     /// 记下一组模型已准备好
@@ -341,7 +354,7 @@ public struct VisionModelPreparationRecord: Equatable, Sendable {
         _ group: VisionModelGroup, record: VisionModelPreparationRecord?, currentBuild: String, cacheDirPresent: Bool
     ) -> VisionModelPreparationRecord {
         var next = validated(record, currentBuild: currentBuild, cacheDirPresent: cacheDirPresent)
-        next.groups.insert(group)
+        if group == .formula { next.formulaReady = true } else { next.textReady = true }
         return next
     }
 }

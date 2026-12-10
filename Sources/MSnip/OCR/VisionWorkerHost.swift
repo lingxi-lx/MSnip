@@ -149,7 +149,7 @@ final class VisionWorkerClient: @unchecked Sendable {
         guard !already else { return }
         queue.async { [self] in
             defer { stateLock.lock(); prewarmScheduled = false; stateLock.unlock() }
-            for group in VisionModelGroup.allCases where VisionModelPreparation.needs(group) {
+            for group in [VisionModelGroup.text, .formula] where VisionModelPreparation.needs(group) {
                 stateLock.lock(); let busy = userWaiters > 0; stateLock.unlock()
                 if busy { return }
                 let op: VisionWorkerOp = group == .formula ? .formula : .ocr
@@ -157,9 +157,9 @@ final class VisionWorkerClient: @unchecked Sendable {
                 let outcome = sendLocked(op: op, image: image, exactCodeMode: false, detectBarcodes: group == .text)
                 let ms = Int(((ProcessInfo.processInfo.systemUptime - t0) * 1000).rounded())
                 if case .ok = outcome {
-                    MSnipLog.info(.ocr, "Vision models prewarmed group=\(group.rawValue) in \(ms)ms")
+                    MSnipLog.info(.ocr, "Vision models prewarmed group=\(group.name) in \(ms)ms")
                 } else {
-                    MSnipLog.warning(.ocr, "Vision prewarm failed group=\(group.rawValue) after \(ms)ms")
+                    MSnipLog.warning(.ocr, "Vision prewarm failed group=\(group.name) after \(ms)ms")
                     return
                 }
             }

@@ -45,7 +45,7 @@ enum VisionModelPreparation {
         let stored = record
         let current = VisionModelPreparationRecord.validated(stored, currentBuild: currentBuild, cacheDirPresent: cacheDirPresent)
         if stored != nil && current != stored { UserDefaults.standard.set(current.serialized, forKey: defaultsKey) }
-        return !current.groups.contains(group)
+        return !current.isPrepared(group)
     }
 
     static func markPrepared(_ group: VisionModelGroup) {

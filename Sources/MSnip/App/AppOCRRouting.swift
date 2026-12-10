@@ -33,12 +33,17 @@ extension AppController {
             self.silentOCRToken &+= 1
             self.ocrController.present(cgImage: img, scaleFactor: scale, screen: screen, autoTranslate: false)
         }
+        silentOCRPending = pending
         let started = Date()
         let ticker = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, self.silentOCRToken == token, pending.isActive else { timer.invalidate(); return }
                 let seconds = Int(Date().timeIntervalSince(started))
-                if seconds >= 2 { pending.update(message: L("%@ 已等待 %@ 秒", label, seconds)) }
+                let preparing = VisionWorkerClient.shared.isPreparationWaitActive
+                if seconds >= 2 {
+                    pending.update(message: L("%@ 已等待 %@ 秒", preparing ? Self.visionPreparationTitle : label, seconds),
+                                   subtitle: preparing ? Self.visionPreparationNote : nil)
+                }
             }
         }
         RunLoop.main.add(ticker, forMode: .common)
@@ -110,6 +115,44 @@ extension AppController {
 }
 
 /// 一次静默识字的上下文；`token` 变了（又发起了一次，或点了「改看双栏」）就丢弃结果
+extension AppController {
+    static var visionPreparationTitle: String { L("正在准备识字模型") }
+    static var visionPreparationNote: String { L("首次使用约需半分钟，只需一次") }
+
+    /// 启动约 45 秒后在后台预热离线识字模型，并在用户等系统第一次编译模型时给出提示
+    func setupVisionModelPreparation() {
+        NotificationCenter.default.addObserver(forName: .msnipVisionPreparationWait, object: nil, queue: .main) { [weak self] note in
+            let active = note.object as? Bool ?? false
+            MainActor.assumeIsolated { self?.showVisionPreparationWait(active) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { VisionWorkerClient.shared.prewarmIfNeeded() }
+    }
+
+    private func showVisionPreparationWait(_ active: Bool) {
+        visionPrepTicker?.invalidate(); visionPrepTicker = nil
+        guard active else {
+            if visionPrepToast?.isActive == true { visionPrepToast?.dismiss() }
+            visionPrepToast = nil
+            return
+        }
+        // 静默识字的提示还在：它每秒刷新时会自己换成这段说明
+        if silentOCRPending?.isActive == true { return }
+        let started = Date()
+        let toast = ToastHUD.showPending(message: L("%@ 已等待 %@ 秒", Self.visionPreparationTitle, 3), actionTitle: L("知道了")) {}
+        toast.update(message: L("%@ 已等待 %@ 秒", Self.visionPreparationTitle, 3), subtitle: Self.visionPreparationNote)
+        visionPrepToast = toast
+        let ticker = Timer(timeInterval: 1, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                guard toast.isActive else { timer.invalidate(); return }
+                toast.update(message: L("%@ 已等待 %@ 秒", Self.visionPreparationTitle, Int(Date().timeIntervalSince(started)) + 3),
+                             subtitle: Self.visionPreparationNote)
+            }
+        }
+        RunLoop.main.add(ticker, forMode: .common)
+        visionPrepTicker = ticker
+    }
+}
+
 private struct SilentOCRJob {
     let token: UInt64
     let img: CGImage

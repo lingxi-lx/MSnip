@@ -27,6 +27,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var hasDelayedCapture = false
     /// 静默识字的序号：再次发起或点「改看双栏」时递增，旧结果作废
     var silentOCRToken: UInt64 = 0
+    /// 静默识字的等待提示：在屏幕上时由它自己显示「首次准备模型」，不再另弹提示
+    weak var silentOCRPending: ToastHUD.PendingToast?
+    /// 其他入口等系统第一次编译识字模型时的提示与秒数刷新
+    var visionPrepToast: ToastHUD.PendingToast?
+    var visionPrepTicker: Timer?
     var hasShelfInitialized = false
     var hasQuickAccessInitialized = false
     /// 设置、拼图、识字、公式与权限引导窗口关闭即释放（见 OnDemandWindowSlot），需要时再重建
@@ -90,6 +95,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupCallbacks()
         setupShelfAndRemoteIPC()
         setupUpdateChecker()
+        setupVisionModelPreparation()
         NotificationCenter.default.addObserver(forName: .msnipOpenTranslationSettings, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in self?.openTranslationSettings() }
         }

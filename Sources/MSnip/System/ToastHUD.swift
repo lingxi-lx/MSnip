@@ -108,6 +108,16 @@ enum ToastHUD {
             actionTitle: actionTitle, compact: compact, onTrigger: nil, onClose: nil, onHoverChanged: nil
         )
     }
+
+    /// 等待提示的真实顺序：卡片按创建时的文字定宽，之后原地换文字不会变宽，审计换文字后的样子
+    static func debugMakeUpdatedPendingCard(initial: String, actionTitle: String, message: String, subtitle: String?) -> NSView {
+        let card = ToastCardView(
+            rawMessage: initial, subtitle: nil, preview: nil, swatch: nil,
+            actionTitle: actionTitle, onTrigger: {}, onClose: {}, onHoverChanged: nil
+        )
+        card.updateProgress(message: message, subtitle: subtitle, progress: nil)
+        return card
+    }
     #endif
 
     /// 耗时任务进行中的提示：不自动消失，可原地改文字，带一个按钮；任务结束时用 `show` 替换或 `dismiss`。
@@ -138,7 +148,7 @@ enum ToastHUD {
     private static func presentPending(_ pending: PendingToast) {
         let action = pending.onAction
         let view = ToastCardView(
-            rawMessage: pending.currentMessage, subtitle: nil, preview: nil, swatch: nil,
+            rawMessage: pending.currentMessage, subtitle: pending.currentSubtitle, preview: nil, swatch: nil,
             actionTitle: pending.actionTitle,
             onTrigger: { dismissImmediate(); DispatchQueue.main.async { action() } },
             onClose: { dismissImmediate() }, onHoverChanged: nil
@@ -151,6 +161,7 @@ enum ToastHUD {
     @MainActor final class PendingToast {
         fileprivate weak var view: ToastCardView?
         fileprivate var currentMessage: String
+        fileprivate var currentSubtitle: String?
         fileprivate let actionTitle: String
         fileprivate let onAction: () -> Void
         fileprivate var isDismissed = false
@@ -165,9 +176,11 @@ enum ToastHUD {
         var isVisible: Bool { view.map { activePanel?.contentView === $0 } ?? false }
         var isActive: Bool { isScheduled || isVisible }
 
-        func update(message: String) {
+        /// 原地换文字：卡片宽度不变，较长的说明放进副标题
+        func update(message: String, subtitle: String? = nil) {
             currentMessage = message
-            if isVisible { view?.updateProgress(message: message, subtitle: nil, progress: nil) }
+            currentSubtitle = subtitle
+            if isVisible { view?.updateProgress(message: message, subtitle: subtitle, progress: nil) }
         }
 
         func dismiss() {

@@ -45,7 +45,7 @@ All in one menu bar app with zero third-party dependencies. Captures stay on you
 
 MSnip has no third-party dependencies. It relies only on built-in macOS frameworks (AppKit, ScreenCaptureKit, Vision, VideoToolbox, Accelerate, Translation), without bundling Electron, Qt, ONNX, or `ffmpeg`. On Apple silicon (arm64), the unpacked app is around 3 MB (~2 MB zipped): almost all of it is the stripped executable (~97%), plus ~40 KB for the generated icon, ~36 KB for the LZMA-compressed localization file, and ~16 KB for metadata and signature.
 
-Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size check on every local build and CI run. It starts at about 15 MB of physical memory and stays around 23 MB after everyday captures, at 0% CPU with no background polling. macOS builds font, icon, and color caches the first time each feature is used; after using each feature it measured 51–62 MB, with no growth on repeated use and zero leaks ([memory report](docs/MEMORY.md)). Full-screen bitmaps and temporary buffers are freed as soon as a capture, scroll stitch, or recording ends, and windows such as Settings, Collage, OCR, Math, and the Permission Guide are released when closed. Offline Vision OCR, QR detection, and redaction run in an on-demand helper process. The helper uses 50–140 MB while recognizing, depending on the region size, and exits after 60 seconds of idle time, returning all of it to macOS. MP4 recordings use hardware H.264, and long GIFs stream to disk with LZ4 instead of growing in memory.
+Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size check on every local build and CI run. It starts at about 15 MB of physical memory and stays around 23 MB after everyday captures, at 0% CPU with no background polling. macOS builds font, icon, and color caches the first time each feature is used; after using each feature it measured 51–62 MB, with no growth on repeated use and zero leaks ([memory report](docs/MEMORY.md)). Full-screen bitmaps and temporary buffers are freed as soon as a capture, scroll stitch, or recording ends, and windows such as Settings, Collage, OCR, Math, and the Permission Guide are released when closed. Offline Vision OCR, QR detection, and redaction run in an on-demand helper process. The helper uses 50–140 MB while recognizing, depending on the region size, and exits after 25 seconds of idle time, returning all of it to macOS. MP4 recordings use hardware H.264, and long GIFs stream to disk with LZ4 instead of growing in memory.
 
 > Basic capture, markup, and desktop pins are common across most tools, so the table below compares size, memory, and key capabilities (compiled from official sites and public macOS installers in December 2026 at list prices; "—" means not mentioned or unsupported; please [open an issue](https://github.com/xy-tuoren/MSnip/issues) if anything is out of date).
 
@@ -53,7 +53,7 @@ Release builds use `-Osize`, LLVM Outliner, and symbol stripping, with a size ch
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Price** | Free | Free / $12 | Free / Pro $8.99+ | $35 (1 yr updates) | Free / ¥80/yr | **Free for personal use** |
 | **Size &amp; stack** | Built-in | ~2–3 MB · Swift | ~37 MB · Qt | ~70 MB · Swift | ~280 MB · Qt / ONNX | **~3 MB · Native Swift (0 deps)** |
-| **Idle &amp; OCR memory** | System managed | Apple Vision | Bundled model | Cloud sync · Vision | Bundled ONNX | **15 MB at launch · 23 MB after captures · 0% CPU; no growth on repeated use; OCR exits after 60 s** |
+| **Idle &amp; OCR memory** | System managed | Apple Vision | Bundled model | Cloud sync · Vision | Bundled ONNX | **15 MB at launch · 23 MB after captures · 0% CPU; no growth on repeated use; OCR exits after 25 s** |
 | **Scrolling capture** | — | ✓ | — | ✓ vertical + horizontal | ✓ | **✓ vertical + horizontal (bidirectional)** |
 | **Screen recording** | ✓ video | — | — | ✓ video + GIF | ✓ video + GIF | **✓ H.264 MP4 + LZ4 GIF, live markup &amp; trim** |
 | **Text recognition (OCR)** | after opening in Preview | ✓ | ✓ Pro | ✓ | ✓ | **✓ offline, Table to Markdown / cloud &amp; vision LLM** |
@@ -422,7 +422,7 @@ scripts/            # bundle.sh / generate-icon.swift / install.sh / notarize.sh
 | Bundled resources | Icon ~40 KB · LZMA l10n ~36 KB | procedural palette-PNG icon set + LZMA-compressed localization |
 | Launch RAM / CPU / deps | 15 MB / 0.0% / 0 external deps | event-driven zero polling |
 | RAM after everyday captures | ~23 MB | no growth across repeated captures |
-| RAM after using each feature | 51–62 MB | two measured runs; grows only on each feature's first use (system caches), flat on repeated use; `leaks` reports 0; windows dealloc on close; `--vision-worker` uses 50–140 MB while recognizing and exits after 60 s idle, freeing all of it. [Memory report](docs/MEMORY.md) |
+| RAM after using each feature | 51–62 MB | two measured runs; grows only on each feature's first use (system caches), flat on repeated use; `leaks` reports 0; windows dealloc on close; `--vision-worker` uses 50–140 MB while recognizing and exits after 25 s idle, freeing all of it. [Memory report](docs/MEMORY.md) |
 | Capture overlay refresh | follows display | up to 120 Hz on ProMotion displays |
 
 </details>

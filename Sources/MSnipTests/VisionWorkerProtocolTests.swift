@@ -4,6 +4,8 @@ import Foundation
 import MSnipCore
 
 func testVisionWorkerAndIdleGuards() {
+    testVisionModelPreparation()
+
     // 1. VisionWorkerRequestHeader 编解码与防越界校验
     let hdr = VisionWorkerRequestHeader(
         op: .ocr, exactCodeMode: true, detectBarcodes: true,
@@ -83,4 +85,52 @@ func testVisionWorkerAndIdleGuards() {
     check(!EditorPasteMonitor.isClipboardMutationShortcut(keyCode: kVK_ANSI_Z, modifiers: .maskCommand), "⌘Z 不应唤醒剪贴板复核")
     check(!EditorPasteMonitor.isClipboardMutationShortcut(keyCode: kVK_ANSI_C, modifiers: []), "普通按键 c 不应唤醒")
     check(!EditorPasteMonitor.isClipboardMutationShortcut(keyCode: kVK_ANSI_C, modifiers: [.maskCommand, .maskControl]), "⌘⌃C 不应唤醒")
+}
+
+/// 离线识字模型准备记录：系统版本变了、缓存被清掉或没记录过时都要等系统重新编译，并按此放宽等待上限
+private func testVisionModelPreparation() {
+    typealias Rec = VisionModelPreparationRecord
+    check(Rec.needsPreparation(.text, record: nil, currentBuild: "26B123", cacheDirPresent: true), "没有记录时需要准备")
+
+    let ready = Rec(osBuild: "26B123", groups: [.text, .formula], cacheDirSeen: true)
+    check(Rec(serialized: ready.serialized) == ready, "准备记录往返序列化一致")
+    check(ready.serialized == "26B123|formula,text|1", "分组按名称排序存储")
+    check(Rec(serialized: "") == nil && Rec(serialized: "26B123|text") == nil, "残缺记录视为没有记录")
+    check(Rec(serialized: "26B123|text,bogus|0") == Rec(osBuild: "26B123", groups: [.text]), "未知分组被忽略")
+
+    check(!Rec.needsPreparation(.text, record: ready, currentBuild: "26B123", cacheDirPresent: true), "同一系统版本、缓存还在时不用再准备")
+    check(Rec.needsPreparation(.text, record: ready, currentBuild: "26C45", cacheDirPresent: true), "升级系统后要重新准备")
+    check(Rec.needsPreparation(.text, record: ready, currentBuild: "26B123", cacheDirPresent: false), "缓存被清理工具清掉后要重新准备")
+    let textOnly = Rec(osBuild: "26B123", groups: [.text], cacheDirSeen: true)
+    check(Rec.needsPreparation(.formula, record: textOnly, currentBuild: "26B123", cacheDirPresent: true), "公式模型单独编译，没准备过就要等")
+    let noDir = Rec(osBuild: "26B123", groups: [.text], cacheDirSeen: false)
+    check(!Rec.needsPreparation(.text, record: noDir, currentBuild: "26B123", cacheDirPresent: false), "从没见过缓存目录（如 Intel 版）时不按目录判断")
+
+    let afterUpgrade = Rec.marking(.text, record: ready, currentBuild: "26C45", cacheDirPresent: true)
+    check(afterUpgrade == Rec(osBuild: "26C45", groups: [.text], cacheDirSeen: true), "升级系统后丢弃旧版本的分组")
+    let sameBuild = Rec.marking(.text, record: ready, currentBuild: "26B123", cacheDirPresent: true)
+    check(sameBuild.groups == [.text, .formula], "同一版本上补记分组时保留已有的")
+    let wiped = Rec.marking(.formula, record: Rec(osBuild: "26B123", groups: [.text], cacheDirSeen: true), currentBuild: "26B123", cacheDirPresent: false)
+    check(wiped.groups == [.formula], "缓存目录没了时丢弃之前的分组")
+    check(wiped.cacheDirSeen && Rec.needsPreparation(.formula, record: wiped, currentBuild: "26B123", cacheDirPresent: false),
+          "缓存刚被清掉、内存里的子进程答完一次后，目录没重建前仍按需要编译处理")
+    // 缓存被清掉后先作废全部分组；识字重新编译把目录建回来以后，公式仍要重新编译
+    let invalidated = Rec.validated(ready, currentBuild: "26B123", cacheDirPresent: false)
+    check(invalidated == Rec(osBuild: "26B123", groups: [], cacheDirSeen: true), "发现缓存被清掉时作废全部分组并保留「见过目录」")
+    let textRebuilt = Rec.marking(.text, record: invalidated, currentBuild: "26B123", cacheDirPresent: true)
+    check(textRebuilt.groups == [.text] && Rec.needsPreparation(.formula, record: textRebuilt, currentBuild: "26B123", cacheDirPresent: true),
+          "识字重新编好后，被清掉的公式模型仍算没准备好")
+    check(Rec.validated(nil, currentBuild: "26B123", cacheDirPresent: false) == Rec(osBuild: "26B123"), "没有记录时从空记录开始")
+    check(Rec.validated(ready, currentBuild: "26B123", cacheDirPresent: true) == ready, "一切正常时记录不变，不重复写入")
+
+    check(VisionModelGroup(op: .formula) == .formula && VisionModelGroup(op: .sensitiveBoxes) == .text && VisionModelGroup(op: .barcodes) == .text, "公式单独一组，其余共用文字模型")
+    check(!VisionModelGroup.provesPrepared(op: .barcodes) && VisionModelGroup.provesPrepared(op: .ocr), "单独扫码成功不能说明文字模型已编译")
+
+    typealias T = VisionWorkerTimeouts
+    check(T.readTimeoutMs(op: .ocr, isLongStrip: false, workerWarm: true, needsPreparation: false) == 12_000, "常驻子进程识字 12 秒")
+    check(T.readTimeoutMs(op: .ocr, isLongStrip: false, workerWarm: false, needsPreparation: false) == 22_000, "新起的子进程多给 10 秒")
+    check(T.readTimeoutMs(op: .barcodes, isLongStrip: false, workerWarm: true, needsPreparation: false) == 6_000, "扫码 6 秒")
+    check(T.readTimeoutMs(op: .ocr, isLongStrip: true, workerWarm: true, needsPreparation: false) == 22_000, "超长图 22 秒")
+    // 本机实测第一次编译识字约 21 秒、公式约 16 秒，旧的 22 秒上限会在较慢的 Mac 上反复打断编译
+    check(T.readTimeoutMs(op: .formula, isLongStrip: false, workerWarm: true, needsPreparation: true) >= 60_000, "模型没准备好时给足编译时间")
 }

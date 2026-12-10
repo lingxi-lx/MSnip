@@ -89,7 +89,7 @@ Offline OCR, QR detection, and redaction run in a separate helper process (`--vi
 | After recognition finishes | 15–31 MB |
 | After a QR-only scan | ~15 MB |
 
-The helper exits after 60 seconds of idle time and returns all of its memory to macOS. The build measured here used 25 seconds; v1.2.6 raised it to 60 so back-to-back OCR does not restart the helper each time.
+The helper exits after 25 seconds of idle time and returns all of its memory to macOS. Restarting it costs little: macOS keeps the compiled models on disk, so the first OCR in a new helper takes 0.44–0.53 s against 0.35 s in a running one. Only the first OCR after installing MSnip, updating macOS or clearing caches compiles the models (about 20 s), and MSnip does that in the background about 45 s after launch.
 
 ## 5. Leaks and cleanup
 

@@ -358,8 +358,8 @@ enum VisionTextExtractor {
         return req
     }
 
-    /// 子进程超时后的回退：仍用高精度（`.fast` 只认 6 种拉丁语言，中日韩会认不出），
-    /// 但只用处理器计算，绕开卡住子进程的神经网络引擎编译
+    /// 子进程超时后的回退：仍用高精度（`.fast` 只认 6 种拉丁语言，中日韩会认不出），只用处理器计算，避开可能卡住的神经网络引擎。
+    /// 模型没编译过时这条路一样要先编译（实测约 17 秒），所以第一次编译期间不走回退，而是等子进程编完
     private static func pinToCPU(_ req: VNRequest) {
         guard let stages = try? req.supportedComputeStageDevices else { return }
         for (stage, devices) in stages {

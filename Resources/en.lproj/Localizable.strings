@@ -1638,6 +1638,9 @@
 "提取文字：关闭截图并静默识别复制 (%@ · ⌥+点击打开双栏面板)" = "Extract text: close and copy silently (%@ · Option-click for side by side)";
 "改看双栏 ›" = "Side by side ›";
 "%@ 已等待 %@ 秒" = "%@ %@ s";
+"正在准备识字模型" = "Preparing OCR model";
+"首次使用约需半分钟，只需一次" = "First use only, about 30 s";
+"知道了" = "Got it";
 "%@ · 内容较多，已打开双栏对照" = "%@ · Lots of text, opened side by side";
 
 /* MSnipCore/TranslationModels.swift, ShortcutModels.swift, Translation/TextTranslateWindow.swift */

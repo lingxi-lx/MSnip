@@ -303,6 +303,20 @@ enum DebugSettingsSnapshot {
             qrToast.appearance = app
             writePNG(qrToast, named: "\(suffix)-bar-qr-toast\(modeSuffix)", to: dir, background: bg)
 
+            // 首次准备识字模型的提示：单独弹出的那条，和静默识字提示换成它的样子（卡片按创建时的文字定宽）
+            let prepToast = ToastHUD.debugMakeUpdatedPendingCard(
+                initial: L("%@ 已等待 %@ 秒", AppController.visionPreparationTitle, 3), actionTitle: L("知道了"),
+                message: L("%@ 已等待 %@ 秒", AppController.visionPreparationTitle, 128), subtitle: AppController.visionPreparationNote
+            )
+            prepToast.appearance = app
+            writePNG(prepToast, named: "\(suffix)-toast-vision-prep\(modeSuffix)", to: dir, background: bg)
+            let silentPrep = ToastHUD.debugMakeUpdatedPendingCard(
+                initial: L("正在离线识字…"), actionTitle: L("改看双栏 ›"),
+                message: L("%@ 已等待 %@ 秒", AppController.visionPreparationTitle, 128), subtitle: AppController.visionPreparationNote
+            )
+            silentPrep.appearance = app
+            writePNG(silentPrep, named: "\(suffix)-toast-silent-ocr-prep\(modeSuffix)", to: dir, background: bg)
+
             let long = LongShotControlBarView()
             long.appearance = app
             writePNG(long, named: "\(suffix)-bar-longshot\(modeSuffix)", to: dir, background: bg)

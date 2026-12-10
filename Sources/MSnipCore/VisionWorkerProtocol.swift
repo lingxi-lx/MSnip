@@ -3,7 +3,7 @@ import Foundation
 
 /// 离线 Vision 子进程（`--vision-worker`）极简二进制管道协议：
 /// - 零临时文件、零 Codable 泛型膨胀，主进程通过 stdin/stdout 管道发送原始 8-bit sRGB RGBA 像素，
-///   子进程执行 `VNRecognizeTextRequest` / `VNDetectBarcodesRequest` 后返回结果，闲置自动退出以 100% 归还系统内存。
+///   子进程执行 `VNRecognizeTextRequest` / `VNDetectBarcodesRequest` 后返回结果，闲置 25 秒自动退出以 100% 归还系统内存。
 public enum VisionWorkerOp: UInt8, Sendable {
     case ocr = 1
     case barcodes = 2
@@ -269,5 +269,92 @@ public enum VisionWorkerCodec {
         let slice = data[(data.startIndex + off)..<(data.startIndex + off + n)]
         off += n
         return String(data: slice, encoding: .utf8)
+    }
+}
+
+/// 离线识字模型分组：系统第一次用到某组模型时要先编译（在系统的 ANECompilerService 里进行，本机实测识字约 21 秒、公式约 16 秒），
+/// 编译结果按 macOS 版本缓存在 `~/Library/Caches/<应用>/com.apple.e5rt.e5bundlecache/<系统版本号>`，之后新起的子进程直接复用。
+public enum VisionModelGroup: String, CaseIterable, Sendable {
+    /// 识字、一键隐码与扫码共用的文字检测 / 识别与条码模型
+    case text
+    /// 公式识别额外用到的模型
+    case formula
+
+    public init(op: VisionWorkerOp) {
+        self = op == .formula ? .formula : .text
+    }
+
+    /// 这个请求成功后能否说明本组模型已编译好（单独扫码不经过文字模型）
+    public static func provesPrepared(op: VisionWorkerOp) -> Bool { op != .barcodes }
+}
+
+/// 本机已为哪个系统版本准备好哪些模型（存在 UserDefaults，导出配置不带走）
+public struct VisionModelPreparationRecord: Equatable, Sendable {
+    public var osBuild: String
+    public var groups: Set<VisionModelGroup>
+    /// 准备好时系统的编译缓存目录是否存在：存在过才把「目录没了」当成缓存被清理，以后系统换了缓存位置也不会每次都重新准备
+    public var cacheDirSeen: Bool
+
+    public init(osBuild: String, groups: Set<VisionModelGroup> = [], cacheDirSeen: Bool = false) {
+        self.osBuild = osBuild
+        self.groups = groups
+        self.cacheDirSeen = cacheDirSeen
+    }
+
+    /// 存储格式：`系统版本号|分组,分组|缓存目录是否见过(0/1)`
+    public init?(serialized: String) {
+        let parts = serialized.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, !parts[0].isEmpty else { return nil }
+        osBuild = parts[0]
+        groups = Set(parts[1].split(separator: ",").compactMap { VisionModelGroup(rawValue: String($0)) })
+        cacheDirSeen = parts[2] == "1"
+    }
+
+    public var serialized: String {
+        "\(osBuild)|\(groups.map(\.rawValue).sorted().joined(separator: ","))|\(cacheDirSeen ? "1" : "0")"
+    }
+
+    /// 按当前系统版本与缓存目录校正记录：系统版本变了或缓存目录被清掉时，已准备好的分组全部作废。
+    /// 发现作废时要立即存回：某一组重新编译后目录又会出现，到那时已分不清其他组的模型是否还在。
+    /// 「见过缓存目录」一直保留：缓存刚被清掉时，还在内存里的子进程不用编译就能答完，此时目录仍不存在，
+    /// 不能因此改成「不看目录」，否则子进程退出后真正需要编译时会按普通上限中途结束
+    public static func validated(
+        _ record: VisionModelPreparationRecord?, currentBuild: String, cacheDirPresent: Bool
+    ) -> VisionModelPreparationRecord {
+        var next = record ?? VisionModelPreparationRecord(osBuild: currentBuild)
+        if next.osBuild != currentBuild || (next.cacheDirSeen && !cacheDirPresent) {
+            next = VisionModelPreparationRecord(osBuild: currentBuild, cacheDirSeen: next.cacheDirSeen)
+        }
+        next.cacheDirSeen = next.cacheDirSeen || cacheDirPresent
+        return next
+    }
+
+    /// 系统版本没变、记录过这组模型、缓存目录也没被清掉时才算准备好
+    public static func needsPreparation(
+        _ group: VisionModelGroup, record: VisionModelPreparationRecord?, currentBuild: String, cacheDirPresent: Bool
+    ) -> Bool {
+        !validated(record, currentBuild: currentBuild, cacheDirPresent: cacheDirPresent).groups.contains(group)
+    }
+
+    /// 记下一组模型已准备好
+    public static func marking(
+        _ group: VisionModelGroup, record: VisionModelPreparationRecord?, currentBuild: String, cacheDirPresent: Bool
+    ) -> VisionModelPreparationRecord {
+        var next = validated(record, currentBuild: currentBuild, cacheDirPresent: cacheDirPresent)
+        next.groups.insert(group)
+        return next
+    }
+}
+
+/// 子进程读结果的等待上限
+public enum VisionWorkerTimeouts {
+    /// 模型还没准备好（正在第一次编译）时的上限。编译到一半被结束时进度基本不保留，下次还得从头编，所以给较慢的 Mac 留足时间
+    public static let preparationMs: Int32 = 120_000
+
+    public static func readTimeoutMs(op: VisionWorkerOp, isLongStrip: Bool, workerWarm: Bool, needsPreparation: Bool) -> Int32 {
+        if needsPreparation { return preparationMs }
+        let base: Int32 = op == .barcodes ? 6_000 : (isLongStrip ? 22_000 : 12_000)
+        // 刚拉起的子进程还要从缓存加载模型，第一次请求多给 10 秒
+        return base + (workerWarm ? 0 : 10_000)
     }
 }

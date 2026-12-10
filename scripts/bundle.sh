@@ -86,6 +86,11 @@ BUILD_FLAGS=(
     -Xlinker -dead_strip_dylibs
     -Xlinker -x
     -Xlinker -exported_symbol -Xlinker _main
+    # 不写函数起始表（LC_FUNCTION_STARTS，只供调试器与性能分析器在无符号时划分函数，运行时不读；
+    # 崩溃符号化用 dSYM 不受影响），arm64 约省 33 KB
+    -Xlinker -no_function_starts
+    # ObjC 消息桩用精简版（每个 12 字节，默认快速版 32 字节；多一次取址，可忽略），arm64 约省 16 KB
+    -Xlinker -objc_stubs_small
 )
 if [ "$TARGET_ARCH" = "x86_64" ]; then
     # x86_64 默认不开启 Machine Outliner，直接开启会因大量小函数回退到 DWARF .eh_frame 抵消收益；

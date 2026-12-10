@@ -119,9 +119,10 @@ extension TranslationSettingsWindow {
         }
         baseCard.addSubview(openDirBtn)
 
-        // 3) 格式与安全（6 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页）
+        // 3) 格式与安全（4 行；识字、公式与翻译偏好已统一收口至「识字与翻译」标签页。
+        // 取色格式在截图放大镜里按 Tab 切换、录屏格式在录屏控制栏切换，都会记住上次的选择，这里不再重复）
         y = baseCard.frame.maxY + sectionGap
-        let fmtCard = makeSettingsCard(title: L("格式与安全"), rows: 6, y: y, cardX: cardX, cardW: cardW, in: content)
+        let fmtCard = makeSettingsCard(title: L("格式与安全"), rows: 4, y: y, cardX: cardX, cardW: cardW, in: content)
 
         addRowLabel(L("截图保存格式"), y: 0, height: rowH, in: fmtCard)
         let supportedFmts = CaptureExportFormat.supportedFormats
@@ -147,21 +148,10 @@ extension TranslationSettingsWindow {
             tip: L("开启后，独立终端自动粘贴临时 PNG 路径，访达自动粘贴文件；主流编辑器内置终端按 ⌘V 自动适配路径，切回 AI 聊天框/Markdown/微信/浏览器自动保持纯净图像（编辑器自动感应需开启辅助功能；截图时也可按 ⇧⌘C 或 ⌥↩ 强制带路径复制）"),
             in: fmtCard
         ) { [weak self] on in self?.onAppConfigMutated? { $0.terminalPasteAdaptEnabled = on } }
-        colorFmtSegment = addSegmentRow(
-            L("取色复制格式"), row: 3, width: 276, items: ColorCopyFormat.allCases.map(\.rawValue), mono: true, in: fmtCard
-        ) { [weak self] idx in
-            guard ColorCopyFormat.allCases.indices.contains(idx) else { return }
-            self?.onAppConfigMutated? { $0.colorCopyFormat = ColorCopyFormat.allCases[idx] }
-        }
-        recFmtSegment = addSegmentRow(
-            L("录屏导出格式"), row: 4, width: 136, items: ["GIF", "MP4"], mono: true, in: fmtCard
-        ) { [weak self] idx in
-            self?.onAppConfigMutated? { $0.preferredRecordingFormat = (idx == 1) ? .mp4 : .gif }
-        }
         let kcTip = CredentialVault.hasStableCodeSignature()
             ? L("将翻译与公式 API 密钥存入 macOS 登录钥匙串，本地 JSON 自动脱敏留空")
             : L("将密钥转存至系统钥匙串（提示：建议先运行 scripts/setup-cert.sh 配置固定证书以免升级弹窗）")
-        keychainSwitch = addSwitchRow(L("钥匙串加密存储 API 密钥"), row: 5, tip: kcTip, in: fmtCard) { [weak self] on in self?.changeCredentialStorage(to: on) }
+        keychainSwitch = addSwitchRow(L("钥匙串加密存储 API 密钥"), row: 3, tip: kcTip, in: fmtCard) { [weak self] on in self?.changeCredentialStorage(to: on) }
 
         let bottomY = appendRecordingAndBackupCards(in: content, startY: fmtCard.frame.maxY + sectionGap, cardX: cardX, cardW: cardW)
         content.frame.size.height = bottomY + 24
@@ -185,8 +175,6 @@ extension TranslationSettingsWindow {
         if let eIdx = supportedFmts.firstIndex(of: resolvedFmt) { modeControls.exportFmtPill?.selectedIndex = eIdx }
         modeControls.export1xSwitch?.isOn = cfg.exportAt1xScale
         modeControls.terminalAdaptSwitch?.isOn = cfg.terminalPasteAdaptEnabled
-        if let cIdx = ColorCopyFormat.allCases.firstIndex(of: cfg.colorCopyFormat) { colorFmtSegment.selectedIndex = cIdx }
-        recFmtSegment.selectedIndex = (cfg.preferredRecordingFormat == .mp4) ? 1 : 0
         let resolvedDir = ClipboardAndSave.resolveQuickSaveDirectory(preferred: cfg.lastSaveDirectory).path
         saveDirPathLabel.stringValue = resolvedDir.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         saveDirPathLabel.toolTip = resolvedDir

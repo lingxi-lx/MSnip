@@ -207,8 +207,6 @@
 "高分屏保存缩为标准尺寸" = "Save Retina captures at 1×";
 "开启后，独立终端自动粘贴临时 PNG 路径，访达自动粘贴文件；主流编辑器内置终端按 ⌘V 自动适配路径，切回 AI 聊天框/Markdown/微信/浏览器自动保持纯净图像（编辑器自动感应需开启辅助功能；截图时也可按 ⇧⌘C 或 ⌥↩ 强制带路径复制）" = "When on, pasting into a terminal gives a temporary PNG path and Finder gets the file. Terminals inside common editors get the path on ⌘V, while chat boxes, Markdown, browsers and similar apps still get the image (editor detection needs Accessibility; press ⇧⌘C or ⌥↩ while capturing to always include the path)";
 "终端、编辑器与访达粘贴适配" = "Smart paste for terminals & Finder";
-"取色复制格式" = "Color copy format";
-"录屏导出格式" = "Recording format";
 "将翻译与公式 API 密钥存入 macOS 登录钥匙串，本地 JSON 自动脱敏留空" = "Stores translation and formula API keys in the macOS login keychain and blanks them in the local JSON";
 "将密钥转存至系统钥匙串（提示：建议先运行 scripts/setup-cert.sh 配置固定证书以免升级弹窗）" = "Moves keys into the system keychain (tip: run scripts/setup-cert.sh first to set up a stable signing certificate and avoid prompts after updates)";
 "钥匙串加密存储 API 密钥" = "Store API keys in Keychain";

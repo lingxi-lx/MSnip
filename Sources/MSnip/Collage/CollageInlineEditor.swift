@@ -178,7 +178,9 @@ final class CollageInlineEditorView: NSView {
             : (ToolbarView.barHeight + 12)
         botDiv?.frame = NSRect(x: 0, y: h - dockH - 1, width: w, height: 1)
         bottomDock?.frame = NSRect(x: 0, y: h - dockH, width: w, height: dockH)
-        toolbarView.frame.origin = NSPoint(x: round((w - toolbarView.frame.width) * 0.5), y: 6)
+        // 按撤销 / 重做显示时的宽度居中：它们出现或收起时其余按钮不挪位置
+        let undoReserve = toolbarView.hiddenUndoWidth
+        toolbarView.frame.origin = NSPoint(x: round((w - toolbarView.frame.width - undoReserve) * 0.5 + undoReserve), y: 6)
         if showSub {
             subbarView.frame.origin = NSPoint(x: round((w - subbarView.frame.width) * 0.5), y: 6 + ToolbarView.barHeight + 4)
         }
@@ -394,13 +396,14 @@ extension CollageInlineEditorView {
         toolbarView.activeTool = c.activeTool; toolbarView.textCapsule = c.style.textCapsule
         toolbarView.canUndo = c.doc.canUndo; toolbarView.canRedo = c.doc.canRedo
         toolbarView.nextStepNumber = c.doc.nextStepNumber(); toolbarView.colorIndex = c.colorIndex; toolbarView.lineWidth = c.style.lineWidth
+        let oldBarW = toolbarView.frame.width
         toolbarView.refreshState()
         let subTool = c.activeStyleTool
         let wasHidden = subbarView.isHidden
         subbarView.activeTool = subTool; subbarView.lineWidth = c.style.lineWidth
         subbarView.colorIndex = c.colorIndex; subbarView.textCapsule = c.style.textCapsule
         subbarView.isHidden = (subTool == nil); subbarView.refresh()
-        if wasHidden != subbarView.isHidden { layoutEditor() }
+        if wasHidden != subbarView.isHidden || toolbarView.frame.width != oldBarW { layoutEditor() }
         configureHeaderButtons()
     }
 

@@ -459,7 +459,12 @@ extension OverlayView {
         toolbar.nextStepNumber = doc.nextStepNumber()
         toolbar.textCapsule = style.textCapsule
         toolbar.cornerRadiusPt = cornerRadiusPt
+        let oldUndoLead = toolbar.leadingUndoWidth
         toolbar.refreshState()
+        // 拖动过的工具栏以左缘定位：撤销 / 重做出现或收起时同步移动左缘，其余按钮不动
+        if let m = manualToolbarOrigin, toolbar.leadingUndoWidth != oldUndoLead {
+            manualToolbarOrigin = NSPoint(x: m.x - (toolbar.leadingUndoWidth - oldUndoLead), y: m.y)
+        }
 
         let subbarTool = selectedObjectIndex.flatMap { doc.objects.indices.contains($0) ? doc.objects[$0].sourceTool : nil } ?? activeTool
         subbar.activeTool = subbarTool
@@ -644,7 +649,7 @@ extension OverlayView {
         let safeBottom = bounds.height - max(8, vf.minY - sf.minY + 8)
         let tf = toolbar.frame
         let sz = subbar.frame.size
-        let sx = min(max(6, tf.minX), bounds.width - sz.width - 6)
+        let sx = min(max(6, tf.minX + toolbar.leadingUndoWidth), bounds.width - sz.width - 6)
         let aboveY = tf.minY - sz.height - 5
         let belowY = tf.maxY + 5
         let barIsAboveSel = selection.map { tf.maxY <= $0.minY + 1 } ?? false

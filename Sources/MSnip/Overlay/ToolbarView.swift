@@ -68,6 +68,10 @@ final class ToolbarView: NSView {
     var backdropStyle: BackdropStyle = .none { didSet { if oldValue != backdropStyle { markItemsDirty() } } }
     var canUndo: Bool = false { didSet { if oldValue != canUndo { markItemsDirty() } } }
     var canRedo: Bool = false { didSet { if oldValue != canRedo { markItemsDirty() } } }
+    /// 最左端撤销 / 重做（含分隔线）当前占的宽度；收起时为 0。放置方据此让其余按钮在它们出现或收起时保持原位
+    var leadingUndoWidth: CGFloat = 0
+    /// 撤销 / 重做收起时它们本该占的宽度；显示时为 0
+    var hiddenUndoWidth: CGFloat = 0
     var pinHint: String = "⌥T" { didSet { if oldValue != pinHint { markItemsDirty() } } }
     var canvasKeyMap: [CanvasAction: String] = CanvasAction.defaultMap { didSet { if oldValue != canvasKeyMap { markItemsDirty() } } }
     var isPinEditorMode: Bool = false { didSet { if oldValue != isPinEditorMode { markItemsDirty() } } }

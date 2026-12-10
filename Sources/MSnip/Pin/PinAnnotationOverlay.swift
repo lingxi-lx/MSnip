@@ -401,14 +401,23 @@ final class PinToolbarPanel: NSPanel {
     func reposition(anchoringTo pinFrame: NSRect, on screen: NSScreen?) {
         lastPinFrame = pinFrame
         lastScreen = screen
+        let oldUndoLead = barView.leadingUndoWidth
         barView.refreshState()
+        let lead = barView.leadingUndoWidth
+        if lead != oldUndoLead, let m = manualBarScreenOrigin {
+            manualBarScreenOrigin = NSPoint(x: m.x - (lead - oldUndoLead), y: m.y)
+        }
         let showSub = (subbarView.activeTool != nil || barView.activeTool != nil)
         subbarView.isHidden = !showSub
         if showSub { subbarView.refresh() }
 
         let barH = ToolbarView.barHeight
         let subH = ToolbarSubbarView.subHeight
-        let totalW = showSub ? max(barView.frame.width, subbarView.frame.width) : barView.frame.width
+        // 撤销 / 重做在最左端伸出，样式栏对齐它们右边的第一个工具
+        let pairW = lead + barView.hiddenUndoWidth
+        let stableBarW = barView.frame.width - lead
+        let rightExtent = showSub ? max(stableBarW, subbarView.frame.width) : stableBarW
+        let totalW = lead + rightExtent
         let totalH = showSub ? (barH + 6 + subH) : barH
         container.setFrameSize(NSSize(width: totalW, height: totalH))
 
@@ -435,7 +444,8 @@ final class PinToolbarPanel: NSPanel {
                 panelY = clampedBarY
             }
         } else {
-            panelX = min(max(visible.minX + 8, pinFrame.midX - totalW * 0.5), visible.maxX - totalW - 8)
+            // 按撤销 / 重做显示时的整体宽度居中，它们收起时其余按钮也停在同一位置
+            panelX = min(max(visible.minX + 8, pinFrame.midX - (pairW + rightExtent) * 0.5 + pairW - lead), visible.maxX - totalW - 8)
             let belowY = pinFrame.minY - totalH - 8
             let aboveY = pinFrame.maxY + 8
             if belowY >= visible.minY + 4 {
@@ -452,10 +462,10 @@ final class PinToolbarPanel: NSPanel {
 
         if showSub && subbarAbove {
             barView.setFrameOrigin(NSPoint(x: 0, y: 0))
-            subbarView.setFrameOrigin(NSPoint(x: 0, y: barH + 6))
+            subbarView.setFrameOrigin(NSPoint(x: lead, y: barH + 6))
         } else {
             barView.setFrameOrigin(NSPoint(x: 0, y: totalH - barH))
-            subbarView.setFrameOrigin(NSPoint(x: 0, y: 0))
+            subbarView.setFrameOrigin(NSPoint(x: lead, y: 0))
         }
         setFrame(NSRect(origin: NSPoint(x: round(panelX), y: round(panelY)), size: NSSize(width: totalW, height: totalH)), display: true)
     }

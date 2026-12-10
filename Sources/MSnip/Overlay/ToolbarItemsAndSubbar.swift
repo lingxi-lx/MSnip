@@ -13,10 +13,26 @@ extension ToolbarView {
 
         if isRecordingMode && !isPinEditorMode {
             buildRecordingSetupItems(x: &x, y: y, h: h, into: &list)
+            leadingUndoWidth = 0; hiddenUndoWidth = 0
             items = list
             let totalW = x + 4
             if abs(frame.width - totalW) > 0.5 { setFrameSize(NSSize(width: totalW, height: Self.barHeight)) }
             return
+        }
+
+        // 0) 撤销 / 重做：有可撤销或可重做的步骤时才显示，放在最左端。工具栏靠选区右缘对齐，
+        // 它们出现时只向左伸出，其余按钮不挪位置（居中或拖动过的工具栏由放置方按 leadingUndoWidth 补偿）
+        var pairEnd = x
+        var pair: [HitItem] = []
+        pair.append(iconAction(x: &pairEnd, y: y, h: h, symbol: "arrow.uturn.backward", tip: L("撤销 (⌘Z)"), enabled: canUndo, action: .undo))
+        pair.append(iconAction(x: &pairEnd, y: y, h: h, symbol: "arrow.uturn.forward", tip: L("重做 (⌘⇧Z)"), enabled: canRedo, action: .redo))
+        pairEnd = appendDivider(at: pairEnd, into: &pair)
+        if canUndo || canRedo {
+            list += pair
+            leadingUndoWidth = pairEnd - x; hiddenUndoWidth = 0
+            x = pairEnd
+        } else {
+            leadingUndoWidth = 0; hiddenUndoWidth = pairEnd - x
         }
 
         // 1) 6 组精简核心标注工具（形状▾ / 画笔▾ / 箭头 / 文字▾ / 序号① / 打码▾）
@@ -97,12 +113,6 @@ extension ToolbarView {
             tip: L("橡皮擦：点击或涂抹擦除标注 (%@)", keyUpper(.eraser)),
             targetTool: eraserActive ? nil : .eraser
         ))
-
-        x = appendDivider(at: x, into: &list)
-
-        // 2) 撤销 / 重做
-        list.append(iconAction(x: &x, y: y, h: h, symbol: "arrow.uturn.backward", tip: L("撤销 (⌘Z)"), enabled: canUndo, action: .undo))
-        list.append(iconAction(x: &x, y: y, h: h, symbol: "arrow.uturn.forward", tip: L("重做 (⌘⇧Z)"), enabled: canRedo, action: .redo))
 
         x = appendDivider(at: x, into: &list)
 

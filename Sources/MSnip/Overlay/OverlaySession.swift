@@ -298,7 +298,11 @@ final class OverlaySession {
         activeView = selected
         for v in views where v !== selected {
             if v.selection != nil { v.clearSelectionFromSibling() }
-            else { v.lastMousePoint = nil; v.syncMagnifierView(); v.syncGPUChromeLayers() }
+            else {
+                // 没锁定选区的屏幕：连同自动识别框一起清掉（也作废还在后台跑的探测），否则两块屏会同时亮着识别框
+                v.autoSnap.clearTargets()
+                v.lastMousePoint = nil; v.syncMagnifierView(); v.syncGPUChromeLayers()
+            }
         }
     }
 

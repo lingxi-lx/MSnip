@@ -44,10 +44,10 @@ extension SelectionGestureFilter {
     }
 
     /// I 形光标说明应用此刻允许拖选文字，表格单元格、画布和列表都不会显示它。只比外形比例和热点的相对位置，
-    /// 用户调大指针或改了颜色也能认出。
+    /// 用户调大指针或改了颜色也能认出，竖排文字的光标外形相近，也在容差内。
     public static func isTextCursor(size: CGSize, hotSpot: CGPoint, like beam: CGSize, beamHotSpot: CGPoint) -> Bool {
-        guard size.width > 0, size.height > 0, beam.width > 0, beam.height > 0 else { return false }
-        func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.02 }
+        // 尺寸为零时比值是 inf 或 nan，比较结果都是 false。
+        func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.03 }
         return close(size.width / size.height, beam.width / beam.height)
             && close(hotSpot.x / size.width, beamHotSpot.x / beam.width)
             && close(hotSpot.y / size.height, beamHotSpot.y / beam.height)

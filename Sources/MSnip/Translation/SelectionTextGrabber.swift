@@ -50,6 +50,8 @@ enum SelectionTextGrabber {
 
     /// 一次取词（含剪贴板还原）还没结束。期间再触发会让两次 `⌘C` 交错，后一次把前一次复制的选中文字当成「原剪贴板」还原回去
     private(set) static var isBusy = false
+    /// 这次松手之后，用户或其他划词工具又发出了 `⌘C`。剪贴板接下来归对方，借用中的复制不再还原
+    static var otherCopyRequested = false
     private static var freshUserCopyNote: (beforeCount: Int, at: TimeInterval)?
 
     /// 记录用户刚通过双击 `⌘C ×2` 首击触发的原地复制基线（用于 tmux / 远程桌面等首击已写入剪贴板并清空选区的场景）
@@ -247,7 +249,7 @@ enum SelectionTextGrabber {
             guard types.allSatisfy({ $0 == .string || $0 == sourceType || UTType($0.rawValue)?.conforms(to: .plainText) == true }),
                   passiveReleaseCount == before || types.contains(sourceType) else { return nil }
         }
-        return automaticText(board, before: before, bundleID: bundleID, late: false)
+        return automaticText(board, before: before, bundleID: bundleID)
     }
 
     static func copySelectionForBubble(command: ClipboardCommand, pid: pid_t, pointer: CGPoint,
@@ -284,34 +286,37 @@ enum SelectionTextGrabber {
         guard target.isActive, let borrow = PasteboardBorrow(.general, expecting: expectedCount) else { return (nil, false) }
         let pb = borrow.board, before = borrow.before
         guard target.isActive else { borrow.finish(); return (nil, false) }
+        var sentAt: TimeInterval?
         if let menuItem {
             SelectionAXReader.pressMenuItem(menuItem)
+            sentAt = ProcessInfo.processInfo.systemUptime
             if await waitForChange(of: pb, from: before, seconds: allowKeystroke ? min(0.12, waitSeconds) : waitSeconds) {
                 return (finishCopy(borrow, automatic: automatic), false)
             }
         }
-        if allowKeystroke {
-            guard !Task.isCancelled, pb.changeCount == before, target.isActive,
-                  postSyntheticCommandKey(kVK_ANSI_C, to: target.processIdentifier) else {
-                borrow.finish()
-                return (nil, false)
-            }
+        if allowKeystroke, !Task.isCancelled, pb.changeCount == before, target.isActive,
+           postSyntheticCommandKey(kVK_ANSI_C, to: target.processIdentifier) {
+            sentAt = ProcessInfo.processInfo.systemUptime
             if await waitForChange(of: pb, from: before, seconds: waitSeconds) {
                 return (finishCopy(borrow, automatic: automatic), false)
             }
         }
-        guard !Task.isCancelled else {
+        guard let sentAt else {
             borrow.finish()
             return (nil, false)
         }
-        // 迟到的写入不能单凭 changeCount 认领。用户继续操作后，旧任务不再恢复。
+        // 取消取词拦不住应用执行已经发出的「拷贝」。用户接着滚动、点击或切换应用时，仍要等它写入后还原剪贴板。
+        // 迟到的写入不能单凭 changeCount 认领：划词看有没有别的 ⌘C，手动取词看用户有没有继续操作。
         let keys = CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
         let clicks = CGEventSource.counterForEventType(.hidSystemState, eventType: .leftMouseDown)
         Task { @MainActor in
-            if await waitForChange(of: pb, from: before, seconds: lateWatchSeconds),
-               keys == CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown),
-               clicks == CGEventSource.counterForEventType(.hidSystemState, eventType: .leftMouseDown) {
-                _ = finishCopy(borrow, automatic: automatic, late: true)
+            let elapsed = ProcessInfo.processInfo.systemUptime - sentAt
+            if await waitForChange(of: pb, from: before, seconds: waitSeconds + lateWatchSeconds - elapsed),
+               automatic == nil
+                ? keys == CGEventSource.counterForEventType(.hidSystemState, eventType: .keyDown)
+                    && clicks == CGEventSource.counterForEventType(.hidSystemState, eventType: .leftMouseDown)
+                : !otherCopyRequested {
+                _ = finishCopy(borrow, automatic: automatic)
             } else {
                 borrow.finish()
             }
@@ -341,32 +346,28 @@ enum SelectionTextGrabber {
         return ClipboardAndSave.copyText(joined, to: board)
     }
 
-    /// 只认一次新写入。标明来源的必须与目标一致，超时后没有来源就不能推断是谁写的。
-    private static func isOwnCopy(_ pb: NSPasteboard, before: Int, bundleID: String, late: Bool) -> Bool {
-        guard pb.changeCount == before &+ 1, let types = pb.types, !types.isEmpty, !types.contains(concealedType) else { return false }
-        return types.contains(sourceType) ? pb.string(forType: sourceType) == bundleID : !late
+    /// 只认一次新写入，标明来源的必须与目标一致。
+    private static func isOwnCopy(_ pb: NSPasteboard, before: Int, bundleID: String?) -> Bool {
+        guard let bundleID, pb.changeCount == before &+ 1, let types = pb.types, !types.contains(concealedType) else { return false }
+        return !types.contains(sourceType) || pb.string(forType: sourceType) == bundleID
     }
 
-    private static func automaticText(_ pb: NSPasteboard, before: Int, bundleID: String, late: Bool) -> String? {
-        guard isOwnCopy(pb, before: before, bundleID: bundleID, late: late), isOrdinaryText(pb.types ?? []),
+    private static func automaticText(_ pb: NSPasteboard, before: Int, bundleID: String) -> String? {
+        guard isOwnCopy(pb, before: before, bundleID: bundleID), isOrdinaryText(pb.types ?? []),
               let text = pb.string(forType: .string), pb.changeCount == before &+ 1 else { return nil }
         return text
     }
 
-    private static func finishCopy(_ borrow: PasteboardBorrow, automatic: NSRunningApplication?, late: Bool = false) -> String? {
+    private static func finishCopy(_ borrow: PasteboardBorrow, automatic: NSRunningApplication?) -> String? {
         let pb = borrow.board, before = borrow.before
-        let text: String?
-        var restore = !Task.isCancelled && pb.changeCount == before &+ 1
-        if let automatic {
-            let id = automatic.isActive ? automatic.bundleIdentifier ?? "" : ""
-            // 复制到的可能是图片或表格。内容不能当选区用，但剪贴板是我们让应用改的，同样要还给用户。
-            restore = restore && !id.isEmpty && isOwnCopy(pb, before: before, bundleID: id, late: late)
-            text = restore ? automaticText(pb, before: before, bundleID: id, late: late) : nil
-        } else {
-            text = pb.string(forType: .string)
-        }
+        // 复制到的可能是图片或表格。内容不能当选区用，但剪贴板是我们让应用改的，同样要还给用户。
+        let usable = automatic == nil || isOrdinaryText(pb.types ?? [])
+        let text = usable ? pb.string(forType: .string) : nil
+        // 读完再核对，更晚的写入不能当成这次复制。
+        var restore = pb.changeCount == before &+ 1
+        if let automatic { restore = restore && isOwnCopy(pb, before: before, bundleID: automatic.bundleIdentifier) }
         borrow.finish(restoreAt: restore ? before &+ 1 : nil)
-        guard restore, let text, !text.trimmed.isEmpty else { return nil }
+        guard restore, automatic?.isActive != false, let text, !text.trimmed.isEmpty else { return nil }
         return text
     }
 
@@ -452,7 +453,7 @@ enum SelectionTextGrabber {
             guard pb.changeCount == before, input.send(kVK_ANSI_C) else { return .failure(.unreadable) }
             if await waitForChange(of: pb, from: before, seconds: input.copyTimeout) {
                 guard !Task.isCancelled, input.isCurrent(),
-                      let text = automaticText(pb, before: before, bundleID: input.bundleID ?? "", late: false)
+                      let text = automaticText(pb, before: before, bundleID: input.bundleID ?? "")
                 else { return .failure(.unreadable) }
                 restoreAt = before &+ 1
                 if let failure = await input.check() { return .failure(failure) }
@@ -585,17 +586,13 @@ extension SelectionTextGrabber {
             if let owner { board.setString(owner, forType: sourceType) }
             if let mark { board.setData(Data(), forType: mark) }
         }
-        func copied(_ count: Int, late: Bool = false) -> String? {
-            automaticText(board, before: count, bundleID: source, late: late)
-        }
+        func copied(_ count: Int) -> String? { automaticText(board, before: count, bundleID: source) }
         write("original")
         guard let snapshot = snapshotPasteboard(board) else { return ["Selection: snapshot failed"] }
         var count = board.changeCount
         guard copied(count) == nil else { return ["Selection: stale clipboard"] }
         write("selected")
-        guard copied(count) == "selected", copied(count, late: true) == nil else {
-            return ["Selection: unattributed late write"]
-        }
+        guard copied(count) == "selected" else { return ["Selection: unattributed write"] }
         let expected = board.changeCount
         write("newer")
         restorePasteboard(board, from: snapshot, at: expected)
@@ -614,7 +611,7 @@ extension SelectionTextGrabber {
             count = board.changeCount
             write(numbers, from: source, mark: mark)
             if copied(count) != nil { return ["Selection: non-text or private clipboard"] }
-            guard isOwnCopy(board, before: count, bundleID: source, late: false) == (mark != concealedType) else {
+            guard isOwnCopy(board, before: count, bundleID: source) == (mark != concealedType) else {
                 return ["Selection: table or image copy must still be restored"]
             }
             let protected = board.changeCount
@@ -631,7 +628,7 @@ extension SelectionTextGrabber {
         guard !appendSelection("new", to: board) else { return ["Selection: multiple clipboard items replaced"] }
         count = board.changeCount
         write("selected", from: source)
-        guard copied(count, late: true) == "selected" else { return ["Selection: attributed late write"] }
+        guard copied(count) == "selected" else { return ["Selection: attributed write"] }
         restorePasteboard(board, from: snapshot, at: board.changeCount)
         guard board.string(forType: .string) == "original", copied(count) == nil else {
             return ["Selection: bad clipboard restore"]

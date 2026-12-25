@@ -342,6 +342,27 @@ enum ReleaseOverlayCopyTests {
         send(flagsChanged(kVK_Command, flags: [], at: 17.2, source: external))
         copied.removeAll()
 
+        // 松手前就按住键盘上的 ⌘，再由改键工具发出 C，应立即放行；松开后恢复拦截（#91）
+        send(flagsChanged(kVK_RightCommand, flags: .maskCommand, at: 17.25, source: 0))
+        view.selection = rect
+        press(.leftMouseUp, 220, 210, 17.3)
+        check(send(copy(at: 17.31, source: external), equivalent: true) && copied.count == 1, "按住物理 ⌘ 时，改键工具转发的 C 应立即复制")
+        send(flagsChanged(kVK_Shift, flags: [], at: 17.32, source: external))
+        check(send(copy(at: 17.33, source: external), equivalent: true) && copied.count == 2, "其他程序合成的按键不能清掉真实按住的 ⌘")
+        send(flagsChanged(kVK_RightCommand, flags: [], at: 17.34, source: 0))
+        send(flagsChanged(kVK_Shift, flags: [.maskCommand, .maskShift], at: 17.35, source: 0))
+        check(!send(copy(at: 17.36, source: external), equivalent: true) && copied.count == 2, "松开 ⌘ 后恢复拦截，其他键带上的 ⌘ 标记不算")
+        send(flagsChanged(kVK_Command, flags: .maskCommand, at: 17.37, source: 0))
+        drag(220, 210, to: 222, 212, ending: 17.45)
+        // NSEvent 造的鼠标事件带有本进程编号，真实鼠标没有来源进程
+        let realMouse = mouse(.leftMouseUp, 222, 212, 17.455).cgEvent!
+        realMouse.timestamp = 17_455_000_000
+        realMouse.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+        check(!ExternalCopyGuard.shouldDiscard(NSEvent(cgEvent: realMouse)!, responder: view), "鼠标事件不得被拦截")
+        check(!send(copy(at: 17.46, source: external), equivalent: true) && copied.count == 2, "在别的应用里松开 ⌘ 后，不带 ⌘ 的鼠标操作应纠正状态")
+        send(flagsChanged(kVK_Command, flags: [], at: 17.47, source: 0))
+        copied.removeAll()
+
         // 焦点能自己复制文字时放行，图片画布一律保护
         drag(220, 210, to: 210, 200, ending: 17.5)
         let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 20))

@@ -33,7 +33,7 @@
   - `VisionWorkerProtocol.swift`：识字子进程的管道协议（请求头、原始 RGBA 像素与识别结果的二进制编解码，不落临时文件），以及模型准备记录与读结果的等待上限。
   - `DiagnosticLog.swift`：`MSnipLog` 本地诊断日志（系统统一日志 + `~/Library/Logs/MSnip` 双文件滚动、写盘前统一脱敏）。
   - `AutoSnapPolicy.swift`：截图自动吸附的取舍规则（同窗移动时快表只预热候选，精查确认后直接换框，经过控件缝隙时短暂保留原框，单击按落点独立确认，已校验缓存按探测点纠错并淘汰最早的），保证高亮框不会「变了又跳回」。`AutoSnapStickyTrail` 记住同一窗口里显示过、仍包含光标的框：探测结果随探测点变化（同一分组里挪几点，可能这次认出分组、下次只认出整个窗口），所以光标还在当前框里时只接受更小的子框，离开后退回仍包含光标的上一层；跨窗口或手动切层时重置，单击选中也走同一规则。
-  - `AutomaticCopyPolicy.swift`：判断收到的 `⌘C` 是不是别的划词工具（豆包、PopClip 等）在拖选、双击松手后自动合成的。看事件来源进程、距松手的时间（1 秒内）、此刻是否按着侧键（改键工具常映射成 `⌘C`）、以及 ⌘ 是否比 C 早按下至少 40 毫秒（远程控制里有人真的在按键）。来源进程为 0 的键盘按键永远放行。鼠标和 ⌘ 的时间只取窗口实际收到的事件：`CGEventSource.keyState` / `flagsState` 会被带 ⌘ 标记的合成按键改成按下且不恢复，`secondsSinceLastEventType` 和 `counterForEventType` 不是实时的，会落后零点几秒到两秒。
+  - `AutomaticCopyPolicy.swift`：判断收到的 `⌘C` 是不是别的划词工具（豆包、PopClip 等）在拖选、双击松手后自动合成的。看事件来源进程、距松手的时间（1 秒内）、此刻是否按着侧键（改键工具常映射成 `⌘C`）、键盘上的 ⌘ 是否正按着（只认来源进程为 0 的 ⌘ 键事件），以及 ⌘ 是否比 C 早按下至少 40 毫秒（远程控制里有人真的在按键）。来源进程为 0 的键盘按键永远放行。鼠标和 ⌘ 的时间只取窗口实际收到的事件：`CGEventSource.keyState` / `flagsState` 会被带 ⌘ 标记的合成按键改成按下且不恢复，`secondsSinceLastEventType` 和 `counterForEventType` 不是实时的，会落后零点几秒到两秒。
   - `TranslationPatchLayout.swift`：原位翻译译文底色块排版（译文按原字号放不下时先向右、再向下扩进原图上的纯底色空白处，不压住其他段落与内容；底色块完全不透明，原文不会透出残影）。
   - `RowLabelMatcher.swift`：设置页「行标签 → 控件」配对（开关、下拉、滑块、输入框本身没有文字，旁白靠同一行左侧的说明文字读出名称）。
   - `UpdateCheck.swift`：检查更新的版本号比较、GitHub `releases/latest` 解析（只认本仓库发布页链接，过滤草稿与预发布）与每天一次的检查间隔。

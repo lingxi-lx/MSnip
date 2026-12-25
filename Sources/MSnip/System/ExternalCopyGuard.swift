@@ -6,13 +6,11 @@ import MSnipCore
 /// `⌘C` 当作「复制图片」，新增窗口也自动受保护。焦点能自己复制文字时放行，不影响这些工具在 MSnip 的文字窗口里取词。
 @MainActor
 enum ExternalCopyGuard {
-    private static var monitor: Any?
-    private static var mouse = AutomaticCopyPolicy.Mouse()
-    private static var commandPressedAt: TimeInterval?
+    private static var state = AutomaticCopyPolicy()
 
+    /// 应用启动时调用一次，监听随应用存在。
     static func install() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [
+        _ = NSEvent.addLocalMonitorForEvents(matching: [
             .leftMouseDown, .leftMouseDragged, .leftMouseUp, .flagsChanged, .keyDown
         ]) { event in
             let discard = MainActor.assumeIsolated {
@@ -24,30 +22,35 @@ enum ExternalCopyGuard {
 
     static func shouldDiscard(_ event: NSEvent, responder: NSResponder?) -> Bool {
         // 合成事件可能没有时间戳。有时间戳时按发生时间判断，主线程排队不会造成误差。
-        let time = event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime
+        let stamp = event.timestamp, time = stamp > 0 ? stamp : ProcessInfo.processInfo.systemUptime
+        // 真实键盘和鼠标没有来源进程。
+        let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) ?? 0
+        let command = event.modifierFlags.contains(.command)
+        var policy = state
+        defer { state = policy }
+        if source == 0, !command { policy.releaseKeyboardCommand() }
         switch event.type {
-        case .leftMouseDown:
-            mouse.pressedAt = time
-            mouse.clickCount = event.clickCount
-        case .leftMouseDragged:
-            mouse.draggedAt = time
-        case .leftMouseUp:
-            mouse.releasedAt = time
+        case .leftMouseDown: policy.mouseDown(clickCount: event.clickCount)
+        case .leftMouseDragged: policy.mouseDragged(at: time)
+        case .leftMouseUp: policy.mouseUp(at: time)
         case .flagsChanged:
-            commandPressedAt = event.modifierFlags.contains(.command) ? commandPressedAt ?? time : nil
-        case .keyDown where event.keyCode == UInt16(kVK_ANSI_C) && event.shortcutModifiers == .command:
-            guard let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID), source > 0,
-                  !copiesText(responder) else { return false }
-            // 改键工具会截走侧键事件，只有 HID 层还记得它正按着。
-            mouse.otherButtonDown = (2...7).contains {
-                CGMouseButton(rawValue: $0).map { CGEventSource.buttonState(.hidSystemState, button: $0) } ?? false
-            }
-            guard AutomaticCopyPolicy.isAutomatic(at: time, sourcePID: source, ownPID: Int64(getpid()),
-                                                  commandPressedAt: commandPressedAt, mouse: mouse) else { return false }
+            let code = Int(event.keyCode)
+            policy.modifiersChanged(command: command, isKeyboardCommandKey: source == 0
+                && (code == kVK_Command || code == kVK_RightCommand), at: time)
+        case .keyDown:
+            guard source > 0, source != Int64(getpid()), Int(event.keyCode) == kVK_ANSI_C, event.shortcutModifiers == .command,
+                  policy.isAutomaticCopy(at: time), !isOtherMouseButtonDown, !copiesText(responder) else { return false }
             MSnipLog.info(.ui, "Ignored automatic copy from another app after a mouse selection")
             return true
-        default:
-            break
+        default: break
+        }
+        return false
+    }
+
+    /// 改键工具常把侧键映射成 `⌘C`，并截走侧键事件，只有 HID 层还记得它正按着。
+    private static var isOtherMouseButtonDown: Bool {
+        for number in UInt32(2)...7 {
+            if let button = CGMouseButton(rawValue: number), CGEventSource.buttonState(.hidSystemState, button: button) { return true }
         }
         return false
     }

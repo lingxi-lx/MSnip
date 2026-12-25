@@ -10,7 +10,6 @@ final class OCRFloatingWindow: NSPanel {
     var onPasteBack: (() -> Void)?
     var onFontZoom: ((Int) -> Void)?
     var onStep: ((Int) -> Void)?
-    var onCommandC: (() -> Void)?
     var closeOnSpace = false
 
     override var canBecomeKey: Bool { true }
@@ -50,7 +49,6 @@ final class OCRFloatingWindow: NSPanel {
         }
         let ch = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if flags == .command {
-            if ch == "c", let onCommandC { onCommandC(); return true }
             if ch == "w", closeOnSpace { onEscape?(); return true }
         }
         if flags == .command || flags == [.command, .shift] {

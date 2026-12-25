@@ -341,41 +341,18 @@ extension OverlayView {
             let clampedP = selection.map {
                 CGPoint(x: min(max(p.x, $0.minX), $0.maxX), y: min(max(p.y, $0.minY), $0.maxY))
             } ?? p
-            if tool == .pen, var existing = draftAnnotation, case .pen(var pts) = existing.payload {
-                if let last = pts.last, hypot(clampedP.x - last.x, clampedP.y - last.y) >= 2.0 {
-                    pts.append(clampedP)
-                    existing.payload = .pen(points: pts)
-                    draftAnnotation = existing
-                }
-            } else if tool == .highlighter, var existing = draftAnnotation, case .highlighter(var pts) = existing.payload {
-                if shift {
-                    existing.payload = .highlighter(points: [start, Geometry.angleSnappedEnd(from: start, to: clampedP)])
-                    draftAnnotation = existing
-                } else if let last = pts.last, hypot(clampedP.x - last.x, clampedP.y - last.y) >= 2.0 {
-                    pts.append(clampedP)
-                    existing.payload = .highlighter(points: pts)
-                    draftAnnotation = existing
-                }
-            } else {
-                draftAnnotation = makeDraft(tool: tool, from: start, to: clampedP, shift: shift)
-            }
+            draftAnnotation = draftAnnotation?.extendingStroke(from: start, to: clampedP, shift: shift)
+                ?? makeDraft(tool: tool, from: start, to: clampedP, shift: shift)
             invalidateMagnifierMove(from: prevPt, to: p)
 
         case .erasing(let lastPt, let erased):
             continueEraserDrag(from: lastPt, to: p, erased: erased)
 
         case .movingAnnotation(let index, let startPoint, let initial, let moved):
-            let rawDx = p.x - startPoint.x, rawDy = p.y - startPoint.y
-            let activeMove = moved || hypot(rawDx, rawDy) >= 2.5
-            guard activeMove else { return }
-            let lockedDx: CGFloat = (shift && abs(rawDy) > abs(rawDx)) ? 0 : rawDx
-            let lockedDy: CGFloat = (shift && abs(rawDx) >= abs(rawDy)) ? 0 : rawDy
-            let clamped = selection.map { initial.clampedTranslationDelta(dx: lockedDx, dy: lockedDy, within: $0) }
-                ?? CGPoint(x: lockedDx, y: lockedDy)
+            guard moved || hypot(p.x - startPoint.x, p.y - startPoint.y) >= 2.5 else { return }
             let isSpot: Bool = { if case .spotlight = initial.payload { return true } else { return false } }()
             let oldB = doc.objects[index].bounds.insetBy(dx: -20, dy: -20)
-            var nextObj = initial
-            nextObj.translate(dx: clamped.x, dy: clamped.y)
+            let nextObj = initial.moved(from: startPoint, to: p, shift: shift, within: selection)
             doc.updateWithoutHistory(at: index) { $0 = nextObj }
             dragOp = .movingAnnotation(index: index, startPoint: startPoint, initial: initial, moved: true)
             if isSpot, let sel = selection {

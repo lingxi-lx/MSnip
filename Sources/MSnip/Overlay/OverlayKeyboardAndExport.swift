@@ -536,23 +536,12 @@ extension OverlayView {
 
     /// 统一同步画笔粗细、文字字号、马赛克/毛玻璃颗粒大小与二级进度条读数
     func applyAnnotationSize(_ rawWidth: CGFloat) {
-        let w = min(ToolbarSubbarView.maxStroke, max(ToolbarSubbarView.minStroke, rawWidth.rounded()))
-        style.lineWidth = w
-        style.fontSize = min(64.0, max(12.0, round(10.0 + w * 3.0)))
-        style.mosaicBlockSize = min(36.0, max(5.0, round(4.0 + w * 1.8)))
-        toolbar.lineWidth = w
-        subbar.lineWidth = w
+        style.setSize(rawWidth)
+        toolbar.lineWidth = style.lineWidth
+        subbar.lineWidth = style.lineWidth
         applyTextFieldVisualStyle()
         if !isEditingText, let selIdx = selectedObjectIndex {
-            doc.modifyWithHistory(at: selIdx) {
-                $0.style.lineWidth = style.lineWidth
-                $0.style.fontSize = style.fontSize
-                $0.style.mosaicBlockSize = style.mosaicBlockSize
-                if case .text(let origin, let content, _, let tail) = $0.payload {
-                    let newSz = AnnotationRenderer.measureText(content, fontSize: $0.style.fontSize, capsule: $0.style.textCapsule)
-                    $0.payload = .text(origin: origin, content: content, measuredSize: newSz, tail: tail)
-                }
-            }
+            doc.modifyWithHistory(at: selIdx) { $0.resize(like: style) }
         }
         onStyleChanged?(colorIndex, style.lineWidth)
         needsDisplay = true

@@ -214,7 +214,7 @@
 "开启后，独立终端自动粘贴临时 PNG 路径，访达自动粘贴文件；主流编辑器内置终端按 ⌘V 自动适配路径，切回 AI 聊天框/Markdown/微信/浏览器自动保持纯净图像（编辑器自动感应需开启辅助功能；截图时也可按 ⇧⌘C 或 ⌥↩ 强制带路径复制）" = "When on, pasting into a terminal gives a temporary PNG path and Finder gets the file. Terminals inside common editors get the path on ⌘V, while chat boxes, Markdown, browsers and similar apps still get the image (editor detection needs Accessibility; press ⇧⌘C or ⌥↩ while capturing to always include the path)";
 "终端、编辑器与访达粘贴适配" = "Smart paste for terminals & Finder";
 "将翻译与公式 API 密钥存入 macOS 登录钥匙串，本地 JSON 自动脱敏留空" = "Stores translation and formula API keys in the macOS login keychain and blanks them in the local JSON";
-"将密钥转存至系统钥匙串（提示：建议先运行 scripts/setup-cert.sh 配置固定证书以免升级弹窗）" = "Moves keys into the system keychain (tip: run scripts/setup-cert.sh first to set up a stable signing certificate and avoid prompts after updates)";
+"将密钥转存至系统钥匙串（提示：建议先在上方「系统权限」开启升级免重授权限，以免更新后反复弹窗）" = "Moves keys into the system keychain (tip: enable Keep Permissions above first to avoid keychain prompts after updates)";
 "钥匙串加密存储 API 密钥" = "Store API keys in Keychain";
 "系统权限" = "Permissions";
 "前往开启" = "Enable";
@@ -1681,12 +1681,10 @@
 "当前版本 %@" = "You have version %@";
 "查看更新 ›" = "View Update ›";
 "立即更新 ›" = "Update Now ›";
-"已复制更新命令，粘贴到终端运行" = "Copied the update command. Paste it into Terminal to run it";
 "正在检查更新…" = "Checking for updates…";
 "✓ 已是最新版本（%@）" = "✓ You're up to date (%@)";
 "检查更新失败，请检查网络后重试" = "Couldn't check for updates. Check your connection and try again";
 "更新到 %@…" = "Update to %@…";
-"打开发布页并复制升级命令 %@" = "Open the release page and copy the upgrade command %@";
 "自动下载校验并重启更新到 %@" = "Download, verify, and restart to update to %@";
 "打开发布页下载新版本" = "Open the release page to download the new version";
 "正在下载更新，请稍候…" = "Downloading update, please wait…";
@@ -1708,6 +1706,36 @@
 "安装包版本或架构校验失败" = "Package version or architecture mismatch";
 "安装包签名校验未通过" = "Package code signature verification failed";
 "替换应用失败，请确认权限" = "Failed to replace the app, check folder permissions";
+
+/* MSnip/System/LocalCertificateSigner.swift, PermissionGuideWindow.swift, Settings/SettingsLocalSigningSection.swift */
+"升级免重授权限" = "Keep Permissions";
+"配置本机固定证书，后续应用内更新自动保留系统权限" = "Sign locally so future in-app updates keep system permissions";
+"建议授权前先开，自动保留" = "Enable before granting";
+"一键开启" = "Enable";
+"配置中…" = "Working…";
+"已开启" = "Enabled";
+"移除证书" = "Remove Cert";
+"证书已移除" = "Cert Removed";
+"开启升级免重授权限" = "Enable Local Signing";
+"将在本机随机生成专属代码签名证书（仅用于本机签名，不信任网页证书）。首次配置时系统会弹出 2 次确认：第 1 次信任证书（支持触控 ID），第 2 次 codesign 请求密钥时请务必点击「始终允许」，此后更新不再询问。\n\n开启后 MSnip 会自动重启，需重新授权一次；此后每次应用内更新都将自动保留系统权限。" = "MSnip will generate a unique local code-signing certificate on this Mac (code signing only, never trusted for websites). macOS will prompt twice: first to trust the certificate (Touch ID supported), then for codesign key access—choose \"Always Allow\" so future updates never prompt again.\n\nMSnip will relaunch and require one permission grant; future in-app updates will keep permissions automatically.";
+"将在本机随机生成专属代码签名证书（仅用于本机签名，不信任网页证书）。首次配置时系统会弹出 2 次确认：第 1 次信任证书（支持触控 ID），第 2 次 codesign 请求密钥时请务必点击「始终允许」，此后更新不再询问。\n\n开启后 MSnip 会自动重启，随后再授予录屏与辅助功能权限，此后每次应用内更新都将自动保留授权。" = "MSnip will generate a unique local code-signing certificate on this Mac (code signing only, never trusted for websites). macOS will prompt twice: first to trust the certificate (Touch ID supported), then for codesign key access—choose \"Always Allow\" so future updates never prompt again.\n\nMSnip will relaunch so you can grant Screen Recording and Accessibility once; future in-app updates will keep permissions automatically.";
+"继续开启" = "Continue";
+"移除本机签名证书" = "Remove Local Certificate";
+"将从登录钥匙串移除「MSnip Local Signer」证书与私钥。当前已授权限不受影响，下次应用内更新时将恢复默认签名。" = "This removes the \"MSnip Local Signer\" certificate and private key from your login keychain. Current permissions stay intact, and the next in-app update will return to the default signature.";
+"✓ 已移除本机签名证书" = "✓ Local signing certificate removed";
+"移除本机证书失败，可在钥匙串访问中手动删除" = "Couldn't remove local certificate. You can delete it manually in Keychain Access";
+"当前安装位置无法自动启用本机证书" = "Can't enable local certificate at this install location";
+"正在配置本机签名证书…" = "Setting up local signing certificate…";
+"请按系统提示完成 2 次确认（第 2 次请点「始终允许」）" = "Approve 2 prompts (choose Always Allow for codesign)";
+"等待系统信任确认…" = "Waiting for certificate trust…";
+"第 1 步：请验证密码或触控 ID 信任证书" = "Step 1: approve with Touch ID or password";
+"正在重签 MSnip…" = "Re-signing MSnip…";
+"第 2 步：若弹出 codesign 密码框请点「始终允许」" = "Step 2: click Always Allow if codesign prompts";
+"正在替换应用…" = "Replacing app…";
+"即将自动重启 MSnip" = "MSnip will relaunch shortly";
+"✓ 已开启升级免重授权限，正在重启 MSnip…" = "✓ Local signing enabled, relaunching MSnip…";
+"已取消配置本机证书" = "Local certificate setup cancelled";
+"开启本机证书失败，请检查钥匙串权限后重试" = "Failed to set up local certificate. Check keychain access and try again";
 
 /* MSnip/Settings/GeekSettingsTheme.swift: brand version & updates */
 "点击检查更新" = "Click to check for updates";

@@ -11,6 +11,7 @@ cask "msnip" do
   desc "Screenshot, annotation, pinning, recording, OCR and translation tool"
   homepage "https://github.com/xy-tuoren/MSnip"
 
+  auto_updates true
   depends_on macos: :sonoma
 
   app "MSnip.app"

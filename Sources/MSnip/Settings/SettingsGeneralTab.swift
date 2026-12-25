@@ -29,28 +29,8 @@ extension TranslationSettingsWindow {
         scroll.documentView = content; page.addSubview(scroll)
         var y: CGFloat = 18
 
-        // 1) 系统权限（2 行，置顶方便一眼确认录屏与辅助功能状态）
-        let permCard = makeSettingsCard(title: L("系统权限"), rows: 2, y: y, cardX: cardX, cardW: cardW, in: content)
-
-        screenPermRow = GeekCustomDrawView(frame: NSRect(x: insetX, y: 0, width: cardW - insetX * 2, height: rowH), flipped: true)
-        screenPermRow.autoresizingMask = [.width]
-        permCard.addSubview(screenPermRow)
-        screenPermBtn = GeekButton(title: L("前往开启"), style: .accent)
-        screenPermBtn.frame = NSRect(x: cardW - insetX - 84, y: segY, width: 84, height: segH)
-        screenPermBtn.autoresizingMask = [.minXMargin]
-        screenPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.screenRecording) }
-        permCard.addSubview(screenPermBtn)
-
-        permCard.addHairline(atY: rowH)
-        axPermRow = GeekCustomDrawView(frame: NSRect(x: insetX, y: rowH, width: cardW - insetX * 2, height: rowH), flipped: true)
-        axPermRow.autoresizingMask = [.width]
-        axPermRow.toolTip = L("用于窗口与控件自动吸附、选区读取与划词工具条、译文一键回填，以及编辑器内置终端粘贴适配")
-        permCard.addSubview(axPermRow)
-        axPermBtn = GeekButton(title: L("前往开启"), style: .subtle)
-        axPermBtn.frame = NSRect(x: cardW - insetX - 84, y: rowH + segY, width: 84, height: segH)
-        axPermBtn.autoresizingMask = [.minXMargin]
-        axPermBtn.onClick = { [weak self] in self?.onOpenPermissionGuide?(.accessibility) }
-        permCard.addSubview(axPermBtn)
+        // 1) 系统权限（录屏、辅助功能及按需展示的升级免重授权限入口）
+        let permCard = buildPermissionsCard(y: y, cardX: cardX, cardW: cardW, in: content)
 
         // 2) 基础（8 行：外观模式、界面质感、自动识别、界面语言、开机自启、菜单栏图标、快捷键提示、保存位置）
         y = permCard.frame.maxY + sectionGap
@@ -153,7 +133,7 @@ extension TranslationSettingsWindow {
         )
         let kcTip = CredentialVault.hasStableCodeSignature()
             ? L("将翻译与公式 API 密钥存入 macOS 登录钥匙串，本地 JSON 自动脱敏留空")
-            : L("将密钥转存至系统钥匙串（提示：建议先运行 scripts/setup-cert.sh 配置固定证书以免升级弹窗）")
+            : L("将密钥转存至系统钥匙串（提示：建议先在上方「系统权限」开启升级免重授权限，以免更新后反复弹窗）")
         keychainSwitch = addSwitchRow(L("钥匙串加密存储 API 密钥"), row: 3, tip: kcTip, in: fmtCard) { [weak self] on in
             guard let self else { return }
             let saved = self.withAutoCloseSuppressed { self.changeCredentialStorage(to: on) }
@@ -547,7 +527,7 @@ extension TranslationSettingsWindow {
             fnField,
             onChange: { [weak self] _ in self?.updateFilenamePreview() },
             onCommit: { [weak self] raw in
-                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = raw.trimmed
                 let val = trimmed.isEmpty ? SaveFilenameTemplate.defaultTemplate : trimmed
                 self?.modeControls.extra.filenameField?.stringValue = val
                 self?.updateFilenamePreview()

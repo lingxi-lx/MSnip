@@ -210,4 +210,168 @@ func testUpdateCheck() {
     } else {
         check(false, "Resources/MSnip.entitlements 必须存在且为合法的 PropertyList XML")
     }
+
+    // 9) 代码签名类别解析、designated root SHA-1 指纹与防降级校验
+    let devIDOutput = """
+    Executable=/Applications/MSnip.app/Contents/MacOS/MSnip
+    Identifier=top.xy.msnip
+    Format=app bundle with Mach-O thin (arm64)
+    CDHash=1111111111111111111111111111111111111111
+    Authority=Developer ID Application: Example Studio (TEAM123456)
+    Authority=Developer ID Certification Authority
+    Authority=Apple Root CA
+    TeamIdentifier=TEAM123456
+    """
+    let devIDOtherTeamOutput = """
+    Identifier=top.xy.msnip
+    Authority=Developer ID Application: Evil Corp (EVIL999999)
+    TeamIdentifier=EVIL999999
+    """
+    let appleDevOutput = """
+    Executable=/Applications/MSnip.app/Contents/MacOS/MSnip
+    Identifier=top.xy.msnip
+    Authority=Apple Development: dev@example.com (DEV1234567)
+    Authority=Apple Worldwide Developer Relations Certification Authority
+    TeamIdentifier=MYTEAM8888
+    """
+    let localSignerOutput = """
+    Executable=/Applications/MSnip.app/Contents/MacOS/MSnip
+    Identifier=top.xy.msnip
+    Authority=MSnip Local Signer
+    TeamIdentifier=not set
+    """
+    let rootHexA = String(repeating: "A", count: 40)
+    let rootHexB = String(repeating: "B", count: 40)
+    let rootHexC = String(repeating: "C", count: 40)
+    let localSignerDRA = "designated => identifier \"top.xy.msnip\" and certificate root = H\"\(rootHexA.lowercased())\"\n"
+    let localSignerDRC = "designated => identifier \"top.xy.msnip\" and certificate root = H\"\(rootHexC.lowercased())\"\n"
+    let adHocOutput = """
+    Executable=/Applications/MSnip.app/Contents/MacOS/MSnip
+    Identifier=top.xy.msnip
+    Signature=adhoc
+    CDHash=22d4a9bd47046e551ae99cc63e613ef60d6d7933
+    TeamIdentifier=not set
+    """
+
+    let devIDSig = UpdateCheck.parseCodeSignature(codesignOutput: devIDOutput)
+    let devIDOtherSig = UpdateCheck.parseCodeSignature(codesignOutput: devIDOtherTeamOutput)
+    let appleDevSig = UpdateCheck.parseCodeSignature(codesignOutput: appleDevOutput)
+    let localSignerSigA = UpdateCheck.parseCodeSignature(codesignOutput: localSignerOutput, designatedOutput: localSignerDRA)
+    let localSignerSigC = UpdateCheck.parseCodeSignature(codesignOutput: localSignerOutput, designatedOutput: localSignerDRC)
+    let adHocSig = UpdateCheck.parseCodeSignature(codesignOutput: adHocOutput)
+
+    check(devIDSig.kind == .developerID && devIDSig.teamIdentifier == "TEAM123456" && devIDSig.isDeveloperID && devIDSig.isStableCertificate && devIDSig.logTag == "devid",
+          "应准确识别官方 Developer ID Application 签名与 Team ID")
+    check(appleDevSig.kind == .localCertificate && appleDevSig.leafAuthority == "Apple Development: dev@example.com (DEV1234567)"
+          && appleDevSig.teamIdentifier == "MYTEAM8888" && appleDevSig.isLocalCertificate && !appleDevSig.isDeveloperID && appleDevSig.logTag == "local",
+          "带 TeamIdentifier 的 Apple Development 应归类为本机固定证书而非 Developer ID")
+    check(localSignerSigA.kind == .localCertificate && localSignerSigA.leafAuthority == "MSnip Local Signer"
+          && localSignerSigA.teamIdentifier == nil && localSignerSigA.designatedRootSHA1 == rootHexA,
+          "MSnip Local Signer 应归类为本机固定证书并解析出大写 certificate root SHA-1 指纹")
+    check(adHocSig.kind == .adHoc && adHocSig.isAdHoc && !adHocSig.isStableCertificate && adHocSig.cdHash == "22d4a9bd47046e551ae99cc63e613ef60d6d7933",
+          "ad-hoc 签名应准确识别并提取 CDHash")
+
+    // 防降级校验
+    check(UpdateCheck.validateUpdateSignature(current: devIDSig, staged: devIDSig), "相同 Team ID 的 Developer ID 升级应通过")
+    check(!UpdateCheck.validateUpdateSignature(current: devIDSig, staged: adHocSig), "Developer ID 绝不可降级为 ad-hoc")
+    check(!UpdateCheck.validateUpdateSignature(current: devIDSig, staged: devIDOtherSig), "Developer ID 绝不可切换至其他 Team ID")
+    check(!UpdateCheck.validateUpdateSignature(current: devIDSig, staged: appleDevSig), "Developer ID 绝不可降级为 Apple Development")
+    check(!UpdateCheck.validateUpdateSignature(current: devIDSig, staged: localSignerSigA), "Developer ID 绝不可降级为本机自签证书")
+    check(UpdateCheck.validateUpdateSignature(current: appleDevSig, staged: adHocSig),
+          "Apple Development 本地签名包升级官方 ad-hoc 更新包不得再误抛 invalidSignature")
+    check(UpdateCheck.validateUpdateSignature(current: localSignerSigA, staged: adHocSig),
+          "MSnip Local Signer 本机签名包应允许接收官方 ad-hoc 更新包")
+    check(UpdateCheck.validateUpdateSignature(current: adHocSig, staged: adHocSig)
+          && UpdateCheck.validateUpdateSignature(current: adHocSig, staged: devIDSig),
+          "ad-hoc 包应允许升级至官方 ad-hoc 或 Developer ID 包")
+
+    // 10) 钥匙串身份解析与指纹优先续签候选选择
+    let securityList = """
+      1) \(rootHexC) "MSnip Local Signer"
+      2) \(rootHexA) "MSnip Local Signer"
+      3) \(rootHexB) "Apple Development: dev@example.com (DEV1234567)"
+      4) DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD "MSnip Local Signer" (CSSMERR_TP_NOT_TRUSTED)
+      5) NOTAHEX "Broken"
+         3 valid identities found
+    """
+    let identities = UpdateCheck.parseSigningIdentities(securityOutput: securityList)
+    check(identities.count == 3 && identities[0].sha1 == rootHexC && identities[1].sha1 == rootHexA && identities[2].sha1 == rootHexB,
+          "应解析有效 40 位 SHA-1 身份并过滤 CSSMERR 未受信任条目与非法行")
+
+    let resignForLocalA = UpdateCheck.resignIdentityCandidates(current: localSignerSigA, staged: adHocSig, availableIdentities: identities)
+    check(resignForLocalA.map(\.sha1) == [rootHexA, rootHexC],
+          "存在多张同名 MSnip Local Signer 时应优先匹配当前运行包的 certificate root SHA-1 指纹")
+    let resignForAppleDev = UpdateCheck.resignIdentityCandidates(current: appleDevSig, staged: adHocSig, availableIdentities: identities)
+    check(resignForAppleDev.map(\.name) == ["Apple Development: dev@example.com (DEV1234567)"],
+          "Apple Development 运行包升级时应精确沿用当前同名证书")
+    let resignForAdHocWithLocal = UpdateCheck.resignIdentityCandidates(current: adHocSig, staged: adHocSig, availableIdentities: identities)
+    check(resignForAdHocWithLocal.map(\.name) == ["MSnip Local Signer", "MSnip Local Signer"],
+          "ad-hoc 运行包在钥匙串已有可用 MSnip Local Signer 时应选用它重签")
+    check(UpdateCheck.resignIdentityCandidates(current: adHocSig, staged: adHocSig, availableIdentities: [identities[2]]).isEmpty,
+          "ad-hoc 运行包在没有 MSnip Local Signer 时不得擅自选用其他开发证书")
+    check(UpdateCheck.resignIdentityCandidates(current: localSignerSigA, staged: devIDSig, availableIdentities: identities).isEmpty,
+          "下载包已是官方 Developer ID 时绝不用本机证书覆写")
+
+    let preferredForEnable = UpdateCheck.preferredLocalIdentityCandidates(from: [identities[2], identities[0], identities[1]], preferredSHA1: rootHexA)
+    check(preferredForEnable.map(\.sha1) == [rootHexA, rootHexC, rootHexB],
+          "一键开启应优先使用指定指纹，其次 MSnip Local Signer，再其次 Apple Development")
+
+    // 11) tccutil reset 精确跳过判定（含同名不同指纹证书必须重置）
+    check(!UpdateCheck.shouldResetTCCAfterReplace(previous: localSignerSigA, final: localSignerSigA),
+          "同一 MSnip Local Signer（同名且根证书指纹一致）续签绝不可调用 tccutil reset")
+    check(UpdateCheck.shouldResetTCCAfterReplace(previous: localSignerSigA, final: localSignerSigC),
+          "同名 MSnip Local Signer 但根证书 SHA-1 指纹已变化时必须清理旧 TCC 僵尸记录")
+    check(!UpdateCheck.shouldResetTCCAfterReplace(previous: appleDevSig, final: appleDevSig),
+          "同 Apple Development 证书续签绝不可调用 tccutil reset")
+    check(!UpdateCheck.shouldResetTCCAfterReplace(previous: devIDSig, final: devIDSig),
+          "同 Developer ID 续签绝不可调用 tccutil reset")
+    check(UpdateCheck.shouldResetTCCAfterReplace(previous: adHocSig, final: localSignerSigA),
+          "从 ad-hoc 首次切换为本机固定证书时须清理旧 ad-hoc 僵尸 TCC 记录")
+    check(UpdateCheck.shouldResetTCCAfterReplace(previous: localSignerSigA, final: adHocSig),
+          "续签失败回退为官方 ad-hoc 包时须清理旧 TCC 记录")
+    check(UpdateCheck.shouldResetTCCAfterReplace(previous: adHocSig, final: adHocSig),
+          "ad-hoc 升级到新 ad-hoc 时须清理旧 CDHash 僵尸 TCC 记录")
+    check(UpdateCheck.shouldResetTCCAfterReplace(previous: appleDevSig, final: localSignerSigA),
+          "更换不同本机证书身份时须清理旧 TCC 记录")
+
+    // 12) Entitlements 保留/兜底、登录钥匙串解析、证书 SHA-1 与取消检测
+    let fallbackEnt = UpdateCheck.resolvedEntitlementsData(extracted: nil)
+    check(UpdateCheck.hasAudioInputEntitlement(fallbackEnt), "空 entitlements 必须兜底补齐 com.apple.security.device.audio-input = true")
+    check(UpdateCheck.hasAudioInputEntitlement(UpdateCheck.resolvedEntitlementsData(extracted: Data("not-a-plist".utf8))),
+          "损坏 entitlements 必须安全回退默认 plist")
+    let customPlist = Data("""
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>
+    """.utf8)
+    let mergedEnt = UpdateCheck.resolvedEntitlementsData(extracted: customPlist)
+    let mergedDict = (try? PropertyListSerialization.propertyList(from: mergedEnt, format: nil)) as? [String: Any]
+    check(mergedDict?["com.apple.security.cs.allow-jit"] as? Bool == true
+          && mergedDict?["com.apple.security.device.audio-input"] as? Bool == true,
+          "缺音频项的合法 entitlements 应保留原有键值并补齐音频权限")
+
+    let fp = "SHA1 Fingerprint=AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01\n"
+    check(UpdateCheck.parseCertificateSHA1(opensslFingerprintOutput: fp) == "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+          "应正确提取 openssl SHA-1 指纹用于失败时清理半成品证书")
+    let findCertOut = """
+    SHA-256 hash: 0000
+    SHA-1 hash: 1111111111111111111111111111111111111111
+    keychain: "/Users/test/Library/Keychains/login.keychain-db"
+    SHA-1 hash: 2222222222222222222222222222222222222222
+    """
+    check(UpdateCheck.parseCertificateSHA1s(securityFindCertificateOutput: findCertOut)
+          == [String(repeating: "1", count: 40), String(repeating: "2", count: 40)],
+          "应提取所有待清理的半成品证书 SHA-1 列表")
+    check(UpdateCheck.parseLoginKeychainPath(securityOutput: "    \"/Users/xy/Library/Keychains/login.keychain-db\"\n")
+          == "/Users/xy/Library/Keychains/login.keychain-db",
+          "应解析 security login-keychain 返回的带引号路径")
+    check(UpdateCheck.parseLoginKeychainPath(securityOutput: "  \"/Users/legacy/Library/Keychains/login.keychain\"\n")
+          == "/Users/legacy/Library/Keychains/login.keychain",
+          "应兼容老账号的 login.keychain 路径")
+    check(UpdateCheck.isUserCancelledTrustError(status: 1, stderr: "SecTrustSettingsSetTrustSettings: User canceled the operation."),
+          "应识别系统信任弹窗取消错误")
+    check(UpdateCheck.isUserCancelledTrustError(status: 128, stderr: ""), "退出码 128 应识别为用户取消")
+    check(!UpdateCheck.isUserCancelledTrustError(status: 0, stderr: "")
+          && !UpdateCheck.isUserCancelledTrustError(status: 1, stderr: "permission denied"),
+          "成功或其他错误不得误判为用户取消")
 }

@@ -32,6 +32,10 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     private var axActionPill: GeekCustomDrawView!
     private var relaunchPill: GeekCustomDrawView!
     private var donePill: GeekCustomDrawView!
+    #if DEBUG
+    private var debugLocalSigningPill: GeekCustomDrawView?
+    private var debugForceShowLocalSigningRow = false
+    #endif
 
     override init() {
         super.init()
@@ -113,8 +117,13 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
     private func ensureWindow() -> NSPanel {
         if let existing = panel { return existing }
 
+        #if DEBUG
+        let showLocalSigningRow = debugForceShowLocalSigningRow || LocalCertificateSigner.canOfferOneClickEnable
+        #else
+        let showLocalSigningRow = LocalCertificateSigner.canOfferOneClickEnable
+        #endif
         let w: CGFloat = 342
-        let h: CGFloat = 244
+        let h: CGFloat = showLocalSigningRow ? 306 : 244
         let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: w, height: h), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         p.title = L("开启 MSnip 权限"); p.titleVisibility = .hidden; p.titlebarAppearsTransparent = true
         p.isMovableByWindowBackground = true
@@ -135,25 +144,53 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         let header = buildHeaderView(width: rowW)
         header.frame = NSRect(x: 18, y: 28, width: rowW, height: 36)
         let (screenRow, screenPill) = makePermissionRow(
-            frame: NSRect(x: 18, y: 78, width: rowW, height: 54), isScreenRecording: true,
-            title: L("屏幕录制"), subtitle: L("捕获屏幕画面与像素级放大取色")
+            frame: NSRect(x: 18, y: 78, width: rowW, height: 54), badgeKind: 0,
+            title: L("屏幕录制"), subtitle: L("捕获屏幕画面与像素级放大取色"),
+            buttonTitle: L("允许"), buttonStyle: .primaryButton, buttonWidth: 66
         ) { [weak self] in self?.openPane(.screenRecording) }
         let (axRow, axPill) = makePermissionRow(
-            frame: NSRect(x: 18, y: 140, width: rowW, height: 54), isScreenRecording: false,
-            title: L("辅助功能"), subtitle: L("自动识别窗口与控件边界")
+            frame: NSRect(x: 18, y: 140, width: rowW, height: 54), badgeKind: 1,
+            title: L("辅助功能"), subtitle: L("自动识别窗口与控件边界"),
+            buttonTitle: L("允许"), buttonStyle: .primaryButton, buttonWidth: 66
         ) { [weak self] in self?.openPane(.accessibility) }
         screenActionPill = screenPill
         axActionPill = axPill
-        relaunchPill = Self.makePill(frame: NSRect(x: 18, y: 206, width: 68, height: 24), title: L("重启生效"), style: .subtleButton) { [weak self] in self?.relaunchApp() }
-        donePill = Self.makePill(frame: NSRect(x: w - 18 - 62, y: 206, width: 62, height: 24), title: L("完成"), style: .subtleButton) { [weak self] in self?.closeAll() }
-        [header, screenRow, axRow, relaunchPill, donePill].forEach { root.addSubview($0) }
+        var footerY: CGFloat = 206
+        var subviews: [NSView] = [header, screenRow, axRow]
+        if showLocalSigningRow {
+            let (signRow, signPill) = makePermissionRow(
+                frame: NSRect(x: 18, y: 202, width: rowW, height: 54), badgeKind: 2,
+                title: L("升级免重授权限"), subtitle: L("建议授权前先开，自动保留"),
+                buttonTitle: L("一键开启"), buttonStyle: .subtleButton, buttonWidth: 74,
+                onAction: {}
+            )
+            signPill.onClick = { [weak signPill] in
+                guard let signPill else { return }
+                LocalCertificateSigner.confirmAndStartOneClickEnable { [weak signPill] busy in
+                    guard let signPill else { return }
+                    Self.configurePill(signPill, title: busy ? L("配置中…") : L("一键开启"), style: .subtleButton, enabled: !busy)
+                }
+            }
+            #if DEBUG
+            debugLocalSigningPill = signPill
+            #endif
+            subviews.append(signRow)
+            footerY = 268
+        }
+        relaunchPill = Self.makePill(frame: NSRect(x: 18, y: footerY, width: 68, height: 24), title: L("重启生效"), style: .subtleButton) { [weak self] in self?.relaunchApp() }
+        donePill = Self.makePill(frame: NSRect(x: w - 18 - 62, y: footerY, width: 62, height: 24), title: L("完成"), style: .subtleButton) { [weak self] in self?.closeAll() }
+        subviews.append(contentsOf: [relaunchPill, donePill])
+        subviews.forEach { root.addSubview($0) }
 
         self.panel = p
         return p
     }
 
+    @inline(never)
     private func makePermissionRow(
-        frame: NSRect, isScreenRecording: Bool, title: String, subtitle: String, onAction: @escaping () -> Void
+        frame: NSRect, badgeKind: Int, title: String, subtitle: String,
+        buttonTitle: String, buttonStyle: PillStyle, buttonWidth: CGFloat,
+        onAction: @escaping () -> Void
     ) -> (GeekCustomDrawView, GeekCustomDrawView) {
         let row = GeekCustomDrawView(frame: frame) { view, ctx, b in
             let isDark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -164,13 +201,11 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
             )
         }
         let actionPill = Self.makePill(
-            frame: NSRect(x: frame.width - 12 - 66, y: round((frame.height - 25) * 0.5), width: 66, height: 25),
-            title: L("允许"), style: .primaryButton, onClick: onAction
+            frame: NSRect(x: frame.width - 12 - buttonWidth, y: round((frame.height - 25) * 0.5), width: buttonWidth, height: 25),
+            title: buttonTitle, style: buttonStyle, onClick: onAction
         )
         let badge = GeekCustomDrawView(frame: NSRect(x: 12, y: round((frame.height - 30) * 0.5), width: 30, height: 30), flipped: false) { _, ctx, b in
-            if isScreenRecording {
-                ctx.fillRoundedRect(b.insetBy(dx: 1, dy: 1), radius: 7.5, color: NSColor.labelColor.withAlphaComponent(0.08).cgColor)
-            } else {
+            if badgeKind == 1 {
                 let circleRect = b.insetBy(dx: 1.5, dy: 1.5)
                 ctx.saveGState()
                 ctx.addEllipse(in: circleRect); ctx.clip()
@@ -181,17 +216,23 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
                 ctx.setStrokeColor(MSnipUITheme.rgba(0xFFFFFFE0).cgColor)
                 ctx.setLineWidth(1.1)
                 ctx.strokeEllipse(in: circleRect.insetBy(dx: 2.0, dy: 2.0))
+            } else {
+                let tint = (badgeKind == 2) ? NSColor.systemGreen.withAlphaComponent(0.14) : NSColor.labelColor.withAlphaComponent(0.08)
+                ctx.fillRoundedRect(b.insetBy(dx: 1, dy: 1), radius: 7.5, color: tint.cgColor)
             }
         }
         let symbolView = NSImageView(frame: badge.bounds)
         symbolView.imageAlignment = .alignCenter
-        symbolView.image = isScreenRecording ? NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil) : MSnipUITheme.systemSymbol("figure.arms.open")
-        symbolView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: isScreenRecording ? 15.5 : 13, weight: isScreenRecording ? .medium : .bold)
-        symbolView.contentTintColor = isScreenRecording ? .labelColor : .white
+        symbolView.image = (badgeKind == 1)
+            ? MSnipUITheme.systemSymbol("figure.arms.open")
+            : NSImage(systemSymbolName: badgeKind == 2 ? "checkmark.seal" : "camera.viewfinder", accessibilityDescription: nil)
+        symbolView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: badgeKind == 1 ? 13 : 15, weight: badgeKind == 1 ? .bold : .medium)
+        symbolView.contentTintColor = (badgeKind == 1) ? .white : (badgeKind == 2 ? .systemGreen : .labelColor)
         badge.addSubview(symbolView)
 
         let titleLabel = NSTextField.msnipLabel(title, size: 13, weight: .semibold, color: .labelColor)
         let subLabel = NSTextField.msnipLabel(subtitle, size: 11, color: .secondaryLabelColor, truncate: .byTruncatingTail)
+        subLabel.toolTip = subtitle
         GeekTheme.placeTwoLineStack(titleLabel, subLabel, x: 52, width: actionPill.frame.minX - 8 - 52, centerY: frame.height * 0.5, gap: 1.5)
         row.addSubview(badge); row.addSubview(titleLabel); row.addSubview(subLabel); row.addSubview(actionPill)
         return (row, actionPill)
@@ -326,8 +367,8 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
             if let url = pane.settingsURL { NSWorkspace.shared.open(url) }
             self.activateSystemSettings()
             self.settingsDock.startTracking(for: pane)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.activateSystemSettings() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
+            DispatchQueue.mainAfter(0.25) { [weak self] in self?.activateSystemSettings() }
+            DispatchQueue.mainAfter(2.8) { [weak self] in
                 guard let self, self.isSessionActive, self.prefersAccessoryMode, !self.settingsDock.isDockVisible else { return }
                 let sysRunning = !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").isEmpty
                 guard !sysRunning else { return }
@@ -366,6 +407,17 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
 
     private func closeAll() {
         ToastHUD.dismissImmediate()
+        teardownSession(closePanel: true, notifyClosed: panel != nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if !(prefersAccessoryMode && settingsDock.isDockVisible) {
+            teardownSession(closePanel: false, notifyClosed: true)
+        }
+    }
+
+    @inline(never)
+    private func teardownSession(closePanel: Bool, notifyClosed: Bool) {
         openPaneTask?.cancel()
         openPaneTask = nil
         isSessionActive = false
@@ -374,30 +426,11 @@ final class PermissionGuideController: NSObject, NSWindowDelegate, ReleasableWin
         pollTimer?.invalidate()
         pollTimer = nil
         settingsDock.stopAndHide()
-        panel?.close()
-        if panel != nil {
-            panel?.delegate = nil
-            panel?.contentView = nil
-            panel = nil
-            onWindowClosed?()
-        }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if !(prefersAccessoryMode && settingsDock.isDockVisible) {
-            openPaneTask?.cancel()
-            openPaneTask = nil
-            isSessionActive = false
-            prefersAccessoryMode = false
-            openedSpecificPane = false
-            pollTimer?.invalidate()
-            pollTimer = nil
-            settingsDock.stopAndHide()
-            panel?.delegate = nil
-            panel?.contentView = nil
-            panel = nil
-            onWindowClosed?()
-        }
+        if closePanel { panel?.close() }
+        panel?.delegate = nil
+        panel?.contentView = nil
+        panel = nil
+        if notifyClosed { onWindowClosed?() }
     }
 }
 
@@ -411,8 +444,8 @@ extension PermissionGuideController {
         return v
     }
 
-    private static func configurePill(_ view: GeekCustomDrawView, title: String, style: PillStyle, permission: String? = nil) {
-        view.isControlEnabled = (style != .grantedBadge)
+    private static func configurePill(_ view: GeekCustomDrawView, title: String, style: PillStyle, permission: String? = nil, enabled: Bool = true) {
+        view.isControlEnabled = enabled && (style != .grantedBadge)
         if style == .grantedBadge {
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.staticText)
@@ -504,6 +537,23 @@ extension PermissionGuideController {
         check(donePill, L("完成"))
         updateUI(screenOK: false, axOK: false)
         check(screenActionPill, L("允许%@", L("屏幕录制")))
+        // 离线校验展示「升级免重授权限」本机证书行时的布局、截断与旁白可达性
+        panel?.contentView = nil
+        panel = nil
+        debugForceShowLocalSigningRow = true
+        let pWithLocal = ensureWindow()
+        pWithLocal.delegate = nil
+        updateUI(screenOK: false, axOK: false)
+        if let signPill = debugLocalSigningPill {
+            check(signPill, L("一键开启"))
+        } else {
+            failures.append("Permission guide: missing local signing button when enabled")
+        }
+        if let localRoot = pWithLocal.contentView {
+            DebugSettingsSnapshot.writePNG(localRoot, named: "\(suffix)-perm-local-signing", to: dir, background: .windowBackgroundColor)
+        }
+        debugLocalSigningPill = nil
+        debugForceShowLocalSigningRow = false
         return failures
     }
 }

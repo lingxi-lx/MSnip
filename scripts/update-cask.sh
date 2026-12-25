@@ -107,6 +107,7 @@ cask "msnip" do
   desc "Screenshot, annotation, pinning, recording, OCR and translation tool"
   homepage "$REPO_URL"
 
+  auto_updates true
   depends_on macos: :sonoma
 
   app "MSnip.app"

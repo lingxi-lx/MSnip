@@ -188,9 +188,7 @@ extension AppController {
             return
         }
         var tip: String
-        if UpdateChecker.installedViaHomebrew {
-            tip = L("打开发布页并复制升级命令 %@", UpdateChecker.homebrewUpgradeCommand)
-        } else if updateChecker.canInstallInPlace(for: update) {
+        if updateChecker.canInstallInPlace(for: update) {
             tip = L("自动下载校验并重启更新到 %@", update.version.description)
         } else {
             tip = L("打开发布页下载新版本")
@@ -269,7 +267,7 @@ extension AppController {
         }
         let delay: TimeInterval = fromMenuClick ? 0.065 : 0.08
         RunLoop.main.perform(inModes: [.default]) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            DispatchQueue.mainAfter(delay) {
                 MainActor.assumeIsolated { work() }
             }
         }

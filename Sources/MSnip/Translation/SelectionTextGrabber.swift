@@ -341,28 +341,30 @@ enum SelectionTextGrabber {
         return ClipboardAndSave.copyText(joined, to: board)
     }
 
-    /// 只认一次新写入的普通文本。标明来源的必须与目标一致，超时后没有来源就不能推断是谁写的。
+    /// 只认一次新写入。标明来源的必须与目标一致，超时后没有来源就不能推断是谁写的。
+    private static func isOwnCopy(_ pb: NSPasteboard, before: Int, bundleID: String, late: Bool) -> Bool {
+        guard pb.changeCount == before &+ 1, let types = pb.types, !types.isEmpty, !types.contains(concealedType) else { return false }
+        return types.contains(sourceType) ? pb.string(forType: sourceType) == bundleID : !late
+    }
+
     private static func automaticText(_ pb: NSPasteboard, before: Int, bundleID: String, late: Bool) -> String? {
-        let expected = before &+ 1
-        guard pb.changeCount == expected, let types = pb.types, isOrdinaryText(types) else { return nil }
-        if types.contains(sourceType) {
-            guard pb.string(forType: sourceType) == bundleID else { return nil }
-        } else if late { return nil }
-        guard let text = pb.string(forType: .string), pb.changeCount == expected else { return nil }
+        guard isOwnCopy(pb, before: before, bundleID: bundleID, late: late), isOrdinaryText(pb.types ?? []),
+              let text = pb.string(forType: .string), pb.changeCount == before &+ 1 else { return nil }
         return text
     }
 
     private static func finishCopy(_ borrow: PasteboardBorrow, automatic: NSRunningApplication?, late: Bool = false) -> String? {
         let pb = borrow.board, before = borrow.before
         let text: String?
+        var restore = !Task.isCancelled && pb.changeCount == before &+ 1
         if let automatic {
-            text = automatic.isActive && !Task.isCancelled ? automatic.bundleIdentifier.flatMap {
-                automaticText(pb, before: before, bundleID: $0, late: late)
-            } : nil
+            let id = automatic.isActive ? automatic.bundleIdentifier ?? "" : ""
+            // 复制到的可能是图片或表格。内容不能当选区用，但剪贴板是我们让应用改的，同样要还给用户。
+            restore = restore && !id.isEmpty && isOwnCopy(pb, before: before, bundleID: id, late: late)
+            text = restore ? automaticText(pb, before: before, bundleID: id, late: late) : nil
         } else {
             text = pb.string(forType: .string)
         }
-        let restore = !Task.isCancelled && (automatic == nil || text != nil) && pb.changeCount == (before &+ 1)
         borrow.finish(restoreAt: restore ? before &+ 1 : nil)
         guard restore, let text, !text.trimmed.isEmpty else { return nil }
         return text
@@ -612,6 +614,9 @@ extension SelectionTextGrabber {
             count = board.changeCount
             write(numbers, from: source, mark: mark)
             if copied(count) != nil { return ["Selection: non-text or private clipboard"] }
+            guard isOwnCopy(board, before: count, bundleID: source, late: false) == (mark != concealedType) else {
+                return ["Selection: table or image copy must still be restored"]
+            }
             let protected = board.changeCount
             guard !appendSelection("new", to: board), board.changeCount == protected,
                   board.string(forType: .string) == numbers else { return ["Selection: append overwrote protected clipboard"] }

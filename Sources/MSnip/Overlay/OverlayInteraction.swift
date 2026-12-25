@@ -132,24 +132,7 @@ extension OverlayView {
         updateAutoSnap(at: p, previousPoint: prevPt)
     }
 
-    /// 统一记录覆盖层及其子视图内的左键拖拽结束时刻（窗口与画布共用，同一事件多次调用幂等）。
-    func noteLeftMouseEvent(_ event: NSEvent) {
-        switch event.type {
-        case .leftMouseDown:
-            didDragLeftMouse = false
-        case .leftMouseDragged:
-            didDragLeftMouse = true
-        case .leftMouseUp:
-            lastDragEnd = didDragLeftMouse
-                ? (event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime)
-                : nil
-        default:
-            break
-        }
-    }
-
     override func mouseDown(with event: NSEvent) {
-        noteLeftMouseEvent(event)
         autoSnap.clickSequence &+= 1
         if let win = window, !win.isKeyWindow { NSApp.activate(ignoringOtherApps: true); win.makeKeyAndOrderFront(nil) }
         window?.makeFirstResponder(self)
@@ -312,7 +295,6 @@ extension OverlayView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        noteLeftMouseEvent(event)
         guard let op = dragOp else { return }
         let prevPt = lastMousePoint ?? convert(event.locationInWindow, from: nil)
         let p = convert(event.locationInWindow, from: nil)
@@ -430,7 +412,6 @@ extension OverlayView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        noteLeftMouseEvent(event)
         guard let op = dragOp else { return }
         dragOp = nil
 

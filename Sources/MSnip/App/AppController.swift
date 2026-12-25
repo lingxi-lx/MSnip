@@ -127,6 +127,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
         ToastHUD.configuredDurationSeconds = config.toastDurationSeconds
         pinManager.defaultGlowStrength = config.pinGlowStrength
         setupMainMenu()
+        ExternalCopyGuard.install()
         setupStatusBar()
         setupCallbacks()
         setupShelfAndRemoteIPC()

@@ -37,6 +37,7 @@ final class SelectionBubbleController: NSObject {
         let clickCount: Int
         let pasteboardCount: Int
         let dragCount: Int
+        let onText: Bool
     }
     private var otherToolCopied = false
     private var mouseDown: MouseDown?
@@ -123,7 +124,7 @@ final class SelectionBubbleController: NSObject {
             mouseDown = MouseDown(
                 point: point, timestamp: event.timestamp, pid: pid, bundleID: bundleID,
                 clickCount: event.clickCount, pasteboardCount: NSPasteboard.general.changeCount,
-                dragCount: NSPasteboard(name: .drag).changeCount
+                dragCount: NSPasteboard(name: .drag).changeCount, onText: Self.showsTextCursor()
             )
             let trimTerminalSpaces = ClipboardTerminalAdapter.isTerminalBundleID(bundleID)
             downProbe = Task {
@@ -152,6 +153,8 @@ final class SelectionBubbleController: NSObject {
                 durationSeconds: event.timestamp - start.timestamp, clickCount: clicks,
                 hasDisqualifyingModifiers: hasDisqualifying
             ) else { cancelInspection(); return }
+            // 从行首空白处起拖时，进入文字后才变成 I 形。双击可能刚进入单元格编辑，只看按下时的光标。
+            let onText = start.onText || (clicks < 2 && Self.showsTextCursor())
             let anchor = flipY(point)
             let released = ContinuousClock.now
             let terminal = ClipboardTerminalAdapter.isTerminalBundleID(start.bundleID)
@@ -214,7 +217,7 @@ final class SelectionBubbleController: NSObject {
                         guard !otherToolCopied, !SelectionTextGrabber.isBusy,
                               SelectionGestureFilter.allowsClipboardBubbleFallback(forBundleID: start.bundleID),
                               let fallback = await inspectClipboard(start, at: point, probe: current, released: released,
-                                  mayCopy: clicks >= 2 || dragDist >= 10, allowOption: allowOpt),
+                                  mayCopy: clicks >= 2 || dragDist >= 10, onText: onText, allowOption: allowOpt),
                               !otherToolCopied, case .text(let text, _, _) = fallback,
                               SelectionGestureFilter.isValidBubbleSelection(text) else { return }
                         reading = fallback
@@ -230,6 +233,14 @@ final class SelectionBubbleController: NSObject {
             }
         default:
             break
+        }
+    }
+
+    private static func showsTextCursor() -> Bool {
+        guard let cursor = NSCursor.currentSystem else { return false }
+        return [NSCursor.iBeam, .iBeamCursorForVerticalLayout].contains {
+            SelectionGestureFilter.isTextCursor(size: cursor.image.size, hotSpot: cursor.hotSpot,
+                                                like: $0.image.size, beamHotSpot: $0.hotSpot)
         }
     }
 
@@ -258,7 +269,7 @@ final class SelectionBubbleController: NSObject {
     }
 
     private func inspectClipboard(_ start: MouseDown, at point: CGPoint, probe: SelectionAXReader.Probe,
-                                  released: ContinuousClock.Instant, mayCopy: Bool, allowOption: Bool) async -> SelectionReading? {
+                                  released: ContinuousClock.Instant, mayCopy: Bool, onText: Bool, allowOption: Bool) async -> SelectionReading? {
         let pb = NSPasteboard.general
         let pid = start.pid
         // 让终端的选中即复制和其他工具先完成写入。普通应用即使写入了文字也不能把它当选区。
@@ -274,6 +285,10 @@ final class SelectionBubbleController: NSObject {
                                                          bundleID: start.bundleID).map { .text($0) }
         }
         guard mayCopy else { return nil }
+        // 读不到选区时，只有 I 形光标或终端能证明拖的是文字。在表格单元格、画布和列表里点「拷贝」会复制对象（#98）。
+        if !onText {
+            guard await SelectionAXReader.isTerminal(pid: pid, bundleID: start.bundleID) else { return nil }
+        }
         let command = await SelectionTextGrabber.planClipboardCommand(
             pid: pid, bundleID: start.bundleID, commandKey: "C", pointer: point
         )
@@ -709,8 +724,7 @@ final class SelectionBubbleController: NSObject {
             // 其他划词工具发出的 ⌘C 不打断已经读到的 AX 选区。若双方都在复制，立即让出剪贴板。
             if event.type == .keyDown, event.keyCode == 8,
                event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
-               let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID), pid > 0, pid != Int64(getpid()),
-               !CGEventSource.flagsState(.hidSystemState).contains(.maskCommand) {
+               let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID), pid > 0, pid != Int64(getpid()) {
                 MainActor.assumeIsolated {
                     self?.otherToolCopied = true
                     if SelectionTextGrabber.isBusy { self?.dismissImmediate() }

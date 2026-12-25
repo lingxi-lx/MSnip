@@ -4,6 +4,8 @@ import MSnipCore
 
 func testSelectionActionBar() {
     testSelectionTrigger()
+    testTextCursorEvidence()
+    testAutomaticCopyPolicy()
     testSelectionFileTargets()
     testSelectionEditorLinks()
     testRelativePathActions()

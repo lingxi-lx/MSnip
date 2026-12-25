@@ -43,6 +43,16 @@ extension SelectionGestureFilter {
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    /// I 形光标说明应用此刻允许拖选文字，表格单元格、画布和列表都不会显示它。只比外形比例和热点的相对位置，
+    /// 用户调大指针或改了颜色也能认出。
+    public static func isTextCursor(size: CGSize, hotSpot: CGPoint, like beam: CGSize, beamHotSpot: CGPoint) -> Bool {
+        guard size.width > 0, size.height > 0, beam.width > 0, beam.height > 0 else { return false }
+        func close(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.02 }
+        return close(size.width / size.height, beam.width / beam.height)
+            && close(hotSpot.x / size.width, beamHotSpot.x / beam.width)
+            && close(hotSpot.y / size.height, beamHotSpot.y / beam.height)
+    }
+
     public static func canRestoreParagraphs(in text: String) -> Bool {
         (2...16_384).contains(text.utf16.count)
     }

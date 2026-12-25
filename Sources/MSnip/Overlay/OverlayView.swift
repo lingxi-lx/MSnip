@@ -232,9 +232,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     }
     var dragOp: DragOperation?
     var doubleClickCopyGuard = OverlayDoubleClickCopyGuard()
-    var didDragLeftMouse = false
-    var lastDragEnd: TimeInterval?
-    let hardwareCommandDown: () -> Bool
     var spacePressed = false
 
     // 文本输入框状态
@@ -255,13 +252,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         colorCopyFormat: ColorCopyFormat,
         showShortcutTips: Bool,
         lastHistorySelection: CGRect?,
-        pinHint: String,
-        hardwareCommandDown: @escaping () -> Bool = OverlayView.isHardwareCommandKeyDown
+        pinHint: String
     ) {
         self.snapshot = snapshot
         self.regionDetector = regionDetector
         self.autoSnapEnabled = regionDetector.initialSnapMode != .off
-        self.hardwareCommandDown = hardwareCommandDown
         self.colorCopyFormat = colorCopyFormat
         self.showShortcutTips = showShortcutTips
         self.lastHistorySelection = lastHistorySelection
@@ -612,8 +607,6 @@ extension OverlayView {
         saveMenu.isHidden = true
         caliperActive = false
         doubleClickCopyGuard.reset()
-        didDragLeftMouse = false
-        lastDragEnd = nil
         selection = nil
         lastMousePoint = nil
         syncMagnifierView()

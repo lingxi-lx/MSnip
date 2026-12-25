@@ -58,7 +58,7 @@ extension OCRResultController {
             }
         }
         pendingAutoCloseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        DispatchQueue.mainAfter(0.08, execute: work)
     }
 
     func buildOCREngineControls(in container: NSView) {
@@ -475,7 +475,7 @@ extension OCRResultController {
     }
 
     func currentTranslationSignature() -> String {
-        let source = textView?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let source = textView?.string.trimmed ?? ""
         let cfg = TranslationService.shared.settings
         let eng = (selectedEngineID ?? cfg.resolvedActiveProfile?.id)?.uuidString ?? "auto"
         let srcLang = (selectedSourceLang ?? .auto).rawValue
@@ -498,7 +498,7 @@ extension OCRResultController {
             refreshTranslationPopups()
             relayoutContent()
             let curSig = currentTranslationSignature()
-            let existing = transTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let existing = transTextView.string.trimmed
             if lastTranslationFailed || lastTranslatedSignature != curSig || existing.isEmpty {
                 triggerStreamingTranslation()
             }
@@ -514,7 +514,7 @@ extension OCRResultController {
     func triggerStreamingTranslation() {
         guard isTranslationActive else { return }
         resetTranslation()
-        let source = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = textView.string.trimmed
         guard !source.isEmpty else {
             transTextView.string = L("等待识别原文…")
             relayoutContent()

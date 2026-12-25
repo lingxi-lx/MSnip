@@ -201,7 +201,7 @@ final class RegionDetector: @unchecked Sendable {
             guard !self.checkCancelled() else { return }
             self.verifyAndCommitPreindex(for: topWin, raw: raw, in: snapshot)
             guard !self.checkCancelled() else { return }
-            DispatchQueue.main.async { MainActor.assumeIsolated { onReady() } }
+            DispatchQueue.onMain { MainActor.assumeIsolated { onReady() } }
         }
     }
 
@@ -373,7 +373,7 @@ final class RegionDetector: @unchecked Sendable {
             if pendingClick != nil { pendingClick = nil } else { pendingQuery = nil }
             stateLock.unlock()
             let res = computeFullHierarchy(at: req.localPoint, in: req.snapshot)
-            DispatchQueue.main.async { MainActor.assumeIsolated { req.completion(res.hierarchy, res.winRect) } }
+            DispatchQueue.onMain { MainActor.assumeIsolated { req.completion(res.hierarchy, res.winRect) } }
         }
     }
 

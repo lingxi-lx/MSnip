@@ -348,7 +348,7 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
 
     func commitInlineText(discardIfEmpty: Bool) {
         guard let tf = inlineTextField else { return }
-        let text = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = tf.stringValue.trimmed
         let anchor = inlineTextAnchorNorm ?? normalized(tf.frame.origin)
         teardownInlineTextField()
         if !text.isEmpty || !discardIfEmpty {
@@ -450,7 +450,7 @@ final class RecordingDrawOverlayView: NSView, NSTextFieldDelegate {
         case .step:
             return true
         case .text(_, let s):
-            return !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return !s.trimmed.isEmpty
         }
     }
 

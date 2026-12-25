@@ -385,7 +385,7 @@ public enum HotKeyConflictProfiles {
 
     /// 解析 Raycast 等应用的 `raycastGlobalHotkey` 字符串（如 `"Option-49"`、`"Command-Shift-0"`）
     public static func parseRaycastHotkeyString(_ raw: String) -> KeyCombo? {
-        let parts = raw.split(separator: "-").map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = raw.split(separator: "-").map { $0.trimmedSpaces }
         guard let last = parts.last, let code = Int(last), KeyCombo.isDisplayableKeyCode(code) else { return nil }
         var mask: UInt32 = 0
         for p in parts.dropLast() {

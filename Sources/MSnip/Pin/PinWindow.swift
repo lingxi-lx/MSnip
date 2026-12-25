@@ -419,7 +419,7 @@ extension PinWindow {
                 }
             }
             hideHoverWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24, execute: work)
+            DispatchQueue.mainAfter(0.24, execute: work)
         }
     }
 
@@ -460,7 +460,7 @@ extension PinWindow {
             }
         }
         liveTextDwellWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
+        DispatchQueue.mainAfter(0.05, execute: work)
     }
 
     func cancelPendingLiveTextDwell() {

@@ -382,7 +382,7 @@ extension OverlayView {
         watermarkPanel.onTextChanged = { [weak self] txt in
             guard let self else { return }
             self.watermarkConfig.text = txt
-            if self.activeWatermarkStyle == .none && !txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if self.activeWatermarkStyle == .none && !txt.trimmed.isEmpty {
                 self.activeWatermarkStyle = self.watermarkConfig.preferredStyle
                 self.watermarkPanel.activeStyle = self.activeWatermarkStyle
             }

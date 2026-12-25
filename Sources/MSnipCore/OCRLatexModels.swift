@@ -142,14 +142,14 @@ public struct OCRRecognitionConfig: Codable, Equatable, Sendable {
 
     /// 通用自定义 HTTP OCR 响应文本提取器：支持点分路径与 `*` 数组通配符（如 `data.*.text`、`words_result.*.words`、`text`）
     public static func extractCustomOCRText(from data: Data, path: String) -> String? {
-        let cleanPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPath = path.trimmed
         guard let root = try? JSONSerialization.jsonObject(with: data) else {
-            let raw = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let raw = String(data: data, encoding: .utf8)?.trimmed ?? ""
             return raw.isEmpty ? nil : raw
         }
         let segments = cleanPath.isEmpty ? [] : cleanPath.split(separator: ".").map(String.init)
         let lines = collectPathStrings(from: root, segments: ArraySlice(segments))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map { $0.trimmed }
             .filter { !$0.isEmpty }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
@@ -286,7 +286,7 @@ public struct LatexRecognitionConfig: Codable, Equatable, Sendable {
 public enum LatexPostProcessor {
     /// 剥离模型可能附带的 ```latex 围栏与外层 $$ / $ / \[ \] / \( \) 定界符，防止二次包裹出错
     public static func stripFencesAndDelimiters(_ raw: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw.trimmed
         if s.hasPrefix("```") {
             if let nl = s.firstIndex(of: "\n") {
                 s = String(s[s.index(after: nl)...])
@@ -296,12 +296,12 @@ public enum LatexPostProcessor {
             if let endFence = s.range(of: "```", options: .backwards) {
                 s = String(s[..<endFence.lowerBound])
             }
-            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            s = s.trimmed
         }
         let pairs: [(String, String)] = [("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")]
         for (open, close) in pairs {
             if s.hasPrefix(open), s.hasSuffix(close), s.count > open.count + close.count {
-                s = String(s.dropFirst(open.count).dropLast(close.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                s = String(s.dropFirst(open.count).dropLast(close.count)).trimmed
                 break
             }
         }
@@ -310,7 +310,7 @@ public enum LatexPostProcessor {
 
     /// 离线基础启发式转换：将 Apple Vision 识别到的常见 Unicode 数学符号与上下标规整为标准 LaTeX
     public static func heuristicUnicodeToLatex(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         guard !trimmed.isEmpty else { return "" }
 
         let symbolMap: [(String, String)] = [
@@ -364,6 +364,6 @@ public enum LatexPostProcessor {
         while out.contains("  ") {
             out = out.replacingOccurrences(of: "  ", with: " ")
         }
-        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return out.trimmed
     }
 }

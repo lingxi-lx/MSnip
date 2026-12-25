@@ -191,7 +191,7 @@ extension AppController {
             guard let self else { return }
             self.updateChecker.checkSilently()
             if MSnipLaunchOrigin.shouldShowQuickTipsOnSettingsOpen(hasSeenQuickTips: QuickTipsWindowController.hasSeenTips) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                DispatchQueue.mainAfter(0.14) { [weak self] in
                     guard let self, let settings = self.settingsSlot.loaded, settings.isWindowVisible else { return }
                     self.showQuickTips()
                 }
@@ -296,7 +296,7 @@ extension AppController {
     func setupShelfAndRemoteIPC() {
         if config.topShelfTriggerMode != .manualOnly {
             _ = shelfController
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            DispatchQueue.mainAfter(0.35) { [weak self] in
                 MainActor.assumeIsolated { self?.shelfController.presentInitiallyIfNeeded() }
             }
         }
@@ -305,7 +305,7 @@ extension AppController {
             name: Notification.Name(MSnipLaunchCommand.ipcNotificationName), object: nil
         )
         if let initialCmd = MSnipLaunchCommand.parse(arguments: CommandLine.arguments), initialCmd != .tray {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) { [weak self] in
+            DispatchQueue.mainAfter(0.28) { [weak self] in
                 MainActor.assumeIsolated { self?.executeLaunchCommand(initialCmd) }
             }
         }
@@ -490,7 +490,7 @@ extension AppController {
             let live = pin.pinContentView.liveTextView
             guard !live.isHiddenOrHasHiddenAncestor, live.hasSelection else { return nil }
             let txt = live.selectedText
-            return txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : txt
+            return txt.trimmed.isEmpty ? nil : txt
         }
         guard externalFrontApp == nil else { return nil }
         if settingsSlot.loaded?.window === window || textTranslateSlot.loaded?.window === window {
@@ -510,7 +510,7 @@ extension AppController {
         if let live = view as? LiveTextImageView {
             guard live.hasSelection else { return nil }
             let txt = live.selectedText
-            return txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : txt
+            return txt.trimmed.isEmpty ? nil : txt
         }
         for sub in view.subviews {
             if let hit = visibleLiveTextSelection(in: sub) { return hit }

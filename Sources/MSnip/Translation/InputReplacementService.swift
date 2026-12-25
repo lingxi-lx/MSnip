@@ -139,7 +139,7 @@ enum InputReplacementService {
         }
         guard !Task.isCancelled, activeToken == token else { return }
 
-        let trimmedResult = res.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedResult = res.translatedText.trimmed
         guard !trimmedResult.isEmpty else {
             pending.dismiss()
             showFailure(.translationFailed(L("译文为空")))
@@ -174,7 +174,7 @@ enum InputReplacementService {
             offerCopy(finalText, reason: failure)
         } else {
             onRecordHistory?(TextTranslationHistoryItem(
-                sourceText: snapshot.sourceText.trimmingCharacters(in: .whitespacesAndNewlines),
+                sourceText: snapshot.sourceText.trimmed,
                 translatedText: trimmedResult,
                 sourceLang: .auto,
                 targetLang: targetLang,

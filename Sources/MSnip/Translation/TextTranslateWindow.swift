@@ -188,7 +188,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         selectedMode = initialMode
         isPinned = ResultWindowKind.textTranslate.isAlwaysOnTop
         self.sourceApp = sourceApp
-        self.sourceSelectionIsEditable = isEditableSelection && !(initialText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        self.sourceSelectionIsEditable = isEditableSelection && !(initialText?.trimmed.isEmpty ?? true)
         self.needsAccessibilityBanner = needsAccessibilityHint && (initialText == nil)
         self.currentDictEntry = nil
         self.pendingAutoHeightAfterPopover = false
@@ -200,7 +200,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         rebuildResultCards()
         syncControlsFromState()
 
-        let trimmed = initialText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmed = initialText?.trimmed ?? ""
         if !trimmed.isEmpty {
             rawSourceBeforeMerge = trimmed
             let prepared = autoMergeLines ? TextTranslationPipeline.mergeLineBreaks(trimmed) : trimmed
@@ -242,7 +242,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
         if trimmed.isEmpty {
             win.makeFirstResponder(sourceTextView)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        DispatchQueue.mainAfter(0.15) { [weak self] in
             self?.isSuppressingAutoClose = false
         }
 
@@ -346,7 +346,7 @@ final class TextTranslateWindowController: NSObject, NSWindowDelegate, NSTextVie
             }
         }
         pendingAutoCloseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        DispatchQueue.mainAfter(0.08, execute: work)
     }
 
     func windowWillClose(_ notification: Notification) {

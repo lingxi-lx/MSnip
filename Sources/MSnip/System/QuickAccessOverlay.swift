@@ -168,7 +168,7 @@ final class QuickAccessOverlayController {
             }
         }
         dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        DispatchQueue.mainAfter(seconds, execute: work)
     }
 
     private func resolveScreenshotCGImage(entryID: UUID?, fallbackScale: CGFloat, savedURL: URL?) -> (CGImage, CGFloat)? {

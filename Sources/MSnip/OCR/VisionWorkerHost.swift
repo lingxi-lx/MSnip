@@ -107,7 +107,7 @@ final class VisionWorkerClient: @unchecked Sendable {
                     }
                     // 大图跨进程传输会临时分配数 MB 原始 RGBA 缓冲；完成后延迟归还大块空闲页，避免滞留为 Malloc Large (empty)
                     if image.width * image.height * 4 >= 2 * 1024 * 1024 {
-                        DispatchQueue.main.async { MemoryRelief.schedule(delay: 1.0) }
+                        DispatchQueue.onMain { MemoryRelief.schedule(delay: 1.0) }
                     }
                     cont.resume(returning: result)
                 }
@@ -151,7 +151,7 @@ final class VisionWorkerClient: @unchecked Sendable {
 
     private func beginUserWait() {
         stateLock.lock(); userWaiters += 1; stateLock.unlock()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
+        DispatchQueue.mainAfter(3) { [self] in
             stateLock.lock()
             let show = !shuttingDown && userWaiters > 0 && preparingInFlight && !preparationWaitNotified
             if show { preparationWaitNotified = true }
@@ -166,7 +166,7 @@ final class VisionWorkerClient: @unchecked Sendable {
         let hide = userWaiters == 0 && preparationWaitNotified
         if hide { preparationWaitNotified = false }
         stateLock.unlock()
-        if hide { DispatchQueue.main.async { NotificationCenter.default.post(name: .msnipVisionPreparationWait, object: false) } }
+        if hide { DispatchQueue.onMain { NotificationCenter.default.post(name: .msnipVisionPreparationWait, object: false) } }
     }
 
     /// 关预览时排在已提交的识字和首次模型准备之后。关闭管道让闲置子进程自行退出，

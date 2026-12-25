@@ -460,7 +460,7 @@ final class LongShotSession {
     private func scheduleEdgeCheck(after delay: TimeInterval) {
         guard !edgeCheckPending else { return }
         edgeCheckPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        DispatchQueue.mainAfter(delay) { [weak self] in
             guard let self else { return }
             self.edgeCheckPending = false
             self.checkEdgePush(at: ProcessInfo.processInfo.systemUptime)

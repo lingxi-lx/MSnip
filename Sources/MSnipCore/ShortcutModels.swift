@@ -652,7 +652,7 @@ public enum IMEWindowLevelPolicy {
 
     /// 苹果自带输入法与键盘布局 ID 均以 `com.apple.` 开头，候选窗走系统特权层无需降级；其余为第三方输入法
     public static func isThirdPartyInputSource(id: String?) -> Bool {
-        guard let raw = id?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return false }
+        guard let raw = id?.trimmed, !raw.isEmpty else { return false }
         return !raw.hasPrefix("com.apple.")
     }
 

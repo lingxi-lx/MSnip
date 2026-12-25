@@ -752,7 +752,7 @@ final class OverlayMenuFocusGuard {
                         }
                     }
                     self.pendingWorkItems.append(refocus)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: refocus)
+                    DispatchQueue.mainAfter(0.025, execute: refocus)
                 } else if !win.isKeyWindow {
                     NSApp.activate(ignoringOtherApps: true)
                     win.makeKeyAndOrderFront(nil)
@@ -761,7 +761,7 @@ final class OverlayMenuFocusGuard {
             }
         }
         pendingWorkItems.append(checkWork)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: checkWork)
+        DispatchQueue.mainAfter(0.025, execute: checkWork)
     }
 
     func teardown(restorePreviousApp: Bool) {

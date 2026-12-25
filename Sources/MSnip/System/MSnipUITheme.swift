@@ -641,6 +641,21 @@ extension NSMenu {
 
 extension NSTextField {
     @MainActor @inline(never)
+    static func msnipLabel(_ text: String, size: CGFloat, color: NSColor) -> NSTextField {
+        msnipLabel(text, size: size, weight: .regular, color: color, align: nil, mono: false, truncate: nil)
+    }
+
+    @MainActor @inline(never)
+    static func msnipLabel(_ text: String, size: CGFloat, weight: NSFont.Weight, color: NSColor) -> NSTextField {
+        msnipLabel(text, size: size, weight: weight, color: color, align: nil, mono: false, truncate: nil)
+    }
+
+    @MainActor @inline(never)
+    static func msnipLabel(_ text: String, size: CGFloat, color: NSColor, truncate: NSLineBreakMode?) -> NSTextField {
+        msnipLabel(text, size: size, weight: .regular, color: color, align: nil, mono: false, truncate: truncate)
+    }
+
+    @MainActor @inline(never)
     static func msnipLabel(
         _ text: String = "", size: CGFloat, weight: NSFont.Weight = .regular,
         color: NSColor, align: NSTextAlignment? = nil,

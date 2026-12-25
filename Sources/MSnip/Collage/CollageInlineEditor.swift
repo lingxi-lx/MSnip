@@ -60,7 +60,7 @@ extension CollageStudioController {
             lastDiscardedCollageBackup = (ov, base, collageEditorDoc, collageEditorGeoModified)
             let expire = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.clearDiscardedBackup() } }
             backupExpireWork = expire
-            DispatchQueue.main.asyncAfter(deadline: .now() + 7.5, execute: expire)
+            DispatchQueue.mainAfter(7.5, execute: expire)
             resetCollageEdits()
             ToastHUD.show(message: L("拼图参数已调整，原合成标注已暂存"), actionTitle: L("恢复标注 ›")) { [weak self] in
                 self?.restoreDiscardedCollageEdits()

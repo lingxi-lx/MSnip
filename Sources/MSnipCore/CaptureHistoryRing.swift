@@ -49,7 +49,7 @@ public enum CaptureHistoryLimitPolicy {
 
     /// 空串视为 0（不保留历史）；非法字符保留原值
     public static func parse(_ raw: String, fallback: Int) -> Int {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         if trimmed.isEmpty { return 0 }
         guard let parsed = Int(trimmed) else { return clamped(fallback) }
         return clamped(parsed)
@@ -82,10 +82,10 @@ public enum ToastDurationPolicy {
 
     /// 空串视为 0（关闭）；非法文本保留原值
     public static func parse(_ raw: String, fallback: Double) -> Double {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
             .replacingOccurrences(of: "s", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: "秒", with: "")
-            .trimmingCharacters(in: .whitespaces)
+            .trimmedSpaces
         if trimmed.isEmpty { return 0.0 }
         guard let parsed = Double(trimmed), parsed.isFinite else { return clamped(fallback) }
         return clamped(parsed)
@@ -288,7 +288,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     public func record(cgImage: CGImage, scaleFactor: CGFloat, date: Date = Date(), isCollage: Bool = false,
                        forShelf completion: ShelfCompletion? = nil) -> CaptureHistoryEntry? {
         guard cgImage.width > 0, cgImage.height > 0, completion != nil || maxCount > 0 else {
-            if let completion { DispatchQueue.main.async { completion(.failed) } }
+            if let completion { DispatchQueue.onMain { completion(.failed) } }
             return nil
         }
         let id = UUID(), normScale = max(1.0, scaleFactor)
@@ -319,7 +319,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
         guard let item = retained ?? stateLock.withLock({ pendingItemLocked(id) }) else { return }
         var shelfResult = ShelfResult.failed
         defer {
-            if let completion { DispatchQueue.main.async { [shelfResult] in completion(shelfResult) } }
+            if let completion { DispatchQueue.onMain { [shelfResult] in completion(shelfResult) } }
         }
         do {
             try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
@@ -361,7 +361,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
             deleteFiles(entry)
             if failed && (completion == nil || shelfResult.entryID != nil) {
                 MSnipLog.warning(.capture, "History write failed", error: error)
-                if let onWriteFailure { DispatchQueue.main.async { onWriteFailure() } }
+                if let onWriteFailure { DispatchQueue.onMain { onWriteFailure() } }
             }
             return
         }
@@ -386,7 +386,7 @@ public final class CaptureHistoryRing: @unchecked Sendable {
     public func setKeptOnShelf(_ entry: CaptureHistoryEntry, keep: Bool, completion: @escaping ShelfCompletion) {
         ioQueue.async { [self] in
             let result = (try? changeShelf(entry, keep: keep)) ?? .failed
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.onMain { completion(result) }
         }
     }
 

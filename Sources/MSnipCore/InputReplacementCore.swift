@@ -225,7 +225,7 @@ public struct InputReplacementSnapshot: Equatable, Sendable {
         replacesWholeInput: Bool,
         captureKind: CaptureKind
     ) -> Result<InputReplacementSnapshot, InputReplacementFailure> {
-        guard !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !sourceText.trimmed.isEmpty else {
             return .failure(.emptyContent)
         }
         guard sourceText.count <= maxCharacterCount else {

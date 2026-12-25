@@ -83,8 +83,8 @@ enum CloudOCRService {
         var baiduToken: String?
         var baiduCacheKey = ""
         if engine == .baiduOCR {
-            let ak = config.baiduAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            let sk = config.baiduSecretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let ak = config.baiduAPIKey.trimmed
+            let sk = config.baiduSecretKey.trimmed
             guard !ak.isEmpty, !sk.isEmpty else {
                 throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写百度 OCR API Key 与 Secret Key"))
             }
@@ -203,11 +203,11 @@ enum CloudOCRService {
     }
 
     private static func buildTencentOCRRequest(image: CGImage, secretID: String, secretKey: String, region: String) throws -> URLRequest {
-        let sid = secretID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let skey = secretKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sid = secretID.trimmed
+        let skey = secretKey.trimmed
         guard !sid.isEmpty, !skey.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写腾讯云 SecretId 与 SecretKey")) }
         guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 3_500_000) else { throw OCRError.apiError(L("图片编码失败")) }
-        let trimmedReg = region.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedReg = region.trimmed
         return try CloudRequestHelper.makeTencentTC3Request(
             host: "ocr.tencentcloudapi.com", service: "ocr", action: "GeneralAccurateOCR", version: "2018-11-19",
             region: trimmedReg.isEmpty ? "ap-guangzhou" : trimmedReg,
@@ -228,8 +228,8 @@ enum CloudOCRService {
     }
 
     private static func buildYoudaoOCRRequest(image: CGImage, appKey: String, appSecret: String) throws -> URLRequest {
-        let ak = appKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sec = appSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ak = appKey.trimmed
+        let sec = appSecret.trimmed
         guard !ak.isEmpty, !sec.isEmpty else { throw OCRError.badConfig(L("请先在「设置 → 识字与翻译」填写有道智云应用 ID 与密钥")) }
         guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_600_000) else { throw OCRError.apiError(L("图片编码失败")) }
         let b64 = imgPayload.data.base64EncodedString()
@@ -256,11 +256,11 @@ enum CloudOCRService {
     }
 
     private static func buildCustomHTTPOCRRequest(image: CGImage, config: OCRRecognitionConfig) throws -> URLRequest {
-        let ep = config.customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ep = config.customEndpoint.trimmed
         guard !ep.isEmpty, let url = URL(string: ep) else { throw OCRError.badConfig(L("请先填写有效的自定义 OCR 接口 URL")) }
         guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 2048, maxBytes: 2_800_000) else { throw OCRError.apiError(L("图片编码失败")) }
         let b64 = imgPayload.data.base64EncodedString()
-        let tpl = config.customBodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let tpl = config.customBodyTemplate.trimmed.isEmpty
             ? "{\"base64\": \"{{image_base64}}\"}"
             : config.customBodyTemplate
         let bodyStr = tpl
@@ -356,7 +356,7 @@ enum VisionLLMOCRService {
         let cleaned = stripOuterFenceIfNeeded(raw)
         guard !cleaned.isEmpty else { throw VisionError.emptyResult }
         let ms = max(1, Int(((CFAbsoluteTimeGetCurrent() - t0) * 1000).rounded()))
-        let modelTag = config.visionModelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        let modelTag = config.visionModelOverride.trimmed
         let label = modelTag.isEmpty ? profile.displayName : "\(profile.displayName) · \(modelTag)"
         return VisionLLMOCROutcome(text: cleaned, providerName: label, elapsedMs: ms)
     }
@@ -404,8 +404,8 @@ enum VisionLLMOCRService {
     }
 
     private static func resolveVisionModelName(profile: TranslationProviderProfile, modelOverride: String) -> String {
-        let custom = modelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
-        let raw = custom.isEmpty ? profile.model.trimmingCharacters(in: .whitespacesAndNewlines) : custom
+        let custom = modelOverride.trimmed
+        let raw = custom.isEmpty ? profile.model.trimmed : custom
         if !raw.isEmpty { return raw }
         switch profile.kind {
         case .openAIResponses:     return "gpt-5-mini"
@@ -437,7 +437,7 @@ enum VisionLLMOCRService {
     ) throws -> URLRequest {
         let b64 = imageData.base64EncodedString()
         let useModel = resolveVisionModelName(profile: profile, modelOverride: modelOverride)
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = profile.apiKey.trimmed
 
         let url: URL?
         var body: [String: Any]
@@ -536,9 +536,9 @@ enum VisionLLMOCRService {
     }
 
     private static func stripOuterFenceIfNeeded(_ raw: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw.trimmed
         if s.hasPrefix("```"), s.hasSuffix("```"), s.count > 6, let nl = s.firstIndex(of: "\n") {
-            let inner = String(s[s.index(after: nl)..<s.index(s.endIndex, offsetBy: -3)]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let inner = String(s[s.index(after: nl)..<s.index(s.endIndex, offsetBy: -3)]).trimmed
             if !inner.isEmpty { s = inner }
         }
         return s

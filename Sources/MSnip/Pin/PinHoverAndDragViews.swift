@@ -61,7 +61,7 @@ final class PinHoverCoordinator {
             }
         }
         reconcileWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.mainAfter(delay, execute: work)
     }
 
     func reconcileNow() {

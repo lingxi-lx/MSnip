@@ -458,7 +458,7 @@ extension TranslationSettingsWindow {
                     self.hotKeyHintLabel.setTextWithTooltip(L("请按下「%@」快捷键（实时检测系统与应用冲突 · Esc 取消 · ⌫ 停用）", slot.title), color: GeekTheme.accent)
                 }
                 shortcutAudit.pendingSingleWork = resetWork
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.48, execute: resetWork)
+                DispatchQueue.mainAfter(0.48, execute: resetWork)
             case .none:
                 break
             }
@@ -513,7 +513,7 @@ extension TranslationSettingsWindow {
         shortcutAudit.pendingSingleCommit = commitSingle
         let work = DispatchWorkItem(block: commitSingle)
         shortcutAudit.pendingSingleWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38, execute: work)
+        DispatchQueue.mainAfter(0.38, execute: work)
         return true
     }
 

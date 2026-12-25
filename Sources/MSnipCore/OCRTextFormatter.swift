@@ -28,7 +28,7 @@ public enum OCRTextFormatter {
             let v = $0.value
             return !((v >= 0x200B && v <= 0x200D) || v == 0xFEFF)
         })
-        return filtered.trimmingCharacters(in: .whitespacesAndNewlines)
+        return filtered.trimmed
     }
 
     /// 将乱序识别块按垂直重叠度聚类为视觉行，并按从上到下、同行从左到右排列
@@ -251,7 +251,7 @@ public enum OCRTextFormatter {
         var result = ""
         var previous = ""
         for i in lines.indices {
-            let line = lines[i].trimmingCharacters(in: .whitespaces)
+            let line = lines[i].trimmedSpaces
             guard !line.isEmpty else { previous = ""; continue }
             // Markdown 连续两个硬换行。路径、转义反斜杠和末尾独立的反斜杠原样保留。
             if line == "\\", i + 1 < lines.count, previous.hasSuffix("\\"),
@@ -504,7 +504,7 @@ public enum OCRTableFormatter {
         func escapeCell(_ s: String) -> String {
             s.replacingOccurrences(of: "|", with: "\\|")
                 .replacingOccurrences(of: "\n", with: " ")
-                .trimmingCharacters(in: .whitespaces)
+                .trimmedSpaces
         }
         var lines: [String] = []
         lines.append("| " + header.map(escapeCell).joined(separator: " | ") + " |")
@@ -520,7 +520,7 @@ public enum OCRTableFormatter {
             row.map {
                 $0.replacingOccurrences(of: "\t", with: " ")
                     .replacingOccurrences(of: "\n", with: " ")
-                    .trimmingCharacters(in: .whitespaces)
+                    .trimmedSpaces
             }.joined(separator: "\t")
         }.joined(separator: "\n")
     }

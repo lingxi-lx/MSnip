@@ -186,7 +186,7 @@ final class HotKeyConflictPopover: NSObject, NSPopoverDelegate, NSTextFieldDeleg
             self?.rescanBtn?.style = .subtle
         }
         rescanFlashWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.25, execute: work)
+        DispatchQueue.mainAfter(1.25, execute: work)
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -363,7 +363,7 @@ extension HotKeyConflictPopover {
         _ entries: [OccupiedHotKeyEntry], own: [GlobalHotKeyAction: KeyCombo],
         in doc: GeekFlippedView, width W: CGFloat, emptyText: String, showProbeHint: Bool
     ) -> CGFloat {
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = searchQuery.trimmed.lowercased()
         let filtered = q.isEmpty ? entries : entries.filter {
             "\($0.combo.displayString) \($0.owner) \($0.feature) \($0.sourceKind.badgeTitle)".lowercased().contains(q)
         }

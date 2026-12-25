@@ -6,7 +6,7 @@ import MSnipCore
 /// 首次启动与随时回看的使用说明浮窗（Apple 欢迎页无框风，零常驻内存，关窗即释放）
 @MainActor
 final class QuickTipsWindowController: NSObject, NSWindowDelegate, ReleasableWindowOwner {
-    static let seenDefaultsKey = "MSnip.hasSeenQuickTips"
+    static var seenDefaultsKey: String { "MSnip.hasSeenQuickTips" }
 
     private struct IconTone {
         let darkHex: UInt32

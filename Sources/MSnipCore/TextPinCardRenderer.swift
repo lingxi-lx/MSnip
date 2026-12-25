@@ -8,7 +8,7 @@ public enum TextPinCardRenderer {
         let normalized = raw
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
         guard !normalized.isEmpty else { return nil }
 
         let allLines = normalized.components(separatedBy: "\n")
@@ -106,7 +106,7 @@ public enum TextPinCardRenderer {
     }
 
     public static func looksLikeCode(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         if (trimmed.hasPrefix("{") && trimmed.hasSuffix("}")) || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")) {
             return true
         }

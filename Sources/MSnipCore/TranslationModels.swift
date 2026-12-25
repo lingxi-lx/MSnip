@@ -7,7 +7,7 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     public let rawValue: String
 
     public init(rawValue: String) {
-        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawValue.trimmed
         self.rawValue = trimmed.isEmpty ? "auto_zh_en" : trimmed
     }
 
@@ -42,9 +42,9 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
     }
 
     public static func custom(_ userInput: String) -> TranslationTargetLang {
-        var clean = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        var clean = userInput.trimmed
         if clean.lowercased().hasPrefix("custom:") {
-            clean = String(clean.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+            clean = String(clean.dropFirst(7)).trimmed
         }
         guard !clean.isEmpty else { return .autoZhEn }
         if clean == "auto_zh_en" { return .autoZhEn }
@@ -63,7 +63,7 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
 
     public var customText: String? {
         guard isCustom else { return nil }
-        let s = String(rawValue.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = String(rawValue.dropFirst(7)).trimmed
         return s.isEmpty ? nil : s
     }
 
@@ -184,7 +184,7 @@ public struct TranslationTargetLang: RawRepresentable, Codable, Equatable, Hasha
             prev = s
             idx = nextIdx
         }
-        return String(out).trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(out).trimmed
     }
 
     /// 判断文本是否只含 ASCII 拉丁字母（无 CJK、西里尔、阿拉伯或法/德/西重音符号）；用于离线翻译遇到未安装的欧语误判时安全回落至已安装的英文模型
@@ -283,7 +283,7 @@ public struct TranslationSourceLang: RawRepresentable, Codable, Equatable, Hasha
     public let rawValue: String
 
     public init(rawValue: String) {
-        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawValue.trimmed
         self.rawValue = trimmed.isEmpty ? "auto" : trimmed
     }
 
@@ -310,7 +310,7 @@ public struct TranslationSourceLang: RawRepresentable, Codable, Equatable, Hasha
     public static let ru     = TranslationSourceLang(rawValue: "ru")
 
     public static func language(_ code: String) -> TranslationSourceLang {
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = code.trimmed
         return trimmed.isEmpty || trimmed == "auto" ? .auto : TranslationSourceLang(rawValue: trimmed)
     }
 
@@ -471,7 +471,7 @@ public extension TranslationProviderProfile {
     }
 
     var isLocalNoKeyEndpoint: Bool {
-        let lower = endpoint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lower = endpoint.trimmed.lowercased()
         if kind == .openAICompatible || kind == .openAIResponses || kind == .anthropicCompatible {
             return LLMProtocolHelpers.isLocalOrPrivateEndpoint(lower)
         }
@@ -503,7 +503,7 @@ public extension TranslationProviderProfile {
         case .microsoft:   return L("每月 200 万字符免费额度 · 填入 Azure 密钥即用")
         case .openAICompatible:
             if isLocalNoKeyEndpoint { return L("本机/局域网兼容服务 · 可免 Key，点「拉取」自动选模型") }
-            if endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if endpoint.trimmed.isEmpty {
                 return L("填入任意 OpenAI 兼容 Base URL、Key 与模型名即可直连")
             }
             if endpoint.lowercased().contains("bigmodel") { return L("智谱含免费 glm-4-flash · 填 Key 后测通即用") }
@@ -549,7 +549,7 @@ public struct TranslationLanguageEntry: Identifiable, Equatable, Sendable {
     }
 
     public func matches(_ rawQuery: String) -> Bool {
-        let q = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = rawQuery.trimmed.lowercased()
         guard !q.isEmpty else { return true }
         return zhName.lowercased().contains(q)
             || localizedName.lowercased().contains(q)

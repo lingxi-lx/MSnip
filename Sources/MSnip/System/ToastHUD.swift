@@ -51,6 +51,37 @@ enum ToastHUD {
     private static var pendingPresentWorkItem: DispatchWorkItem?
     private static var scheduledPending: PendingToast?
 
+    /// 高频调用的无默认参数精准重载，避免全仓调用点各自展开 9 参数默认初始化代码以压缩 `__TEXT` 体积
+    @inline(never)
+    static func show(message: String) {
+        show(message: message, subtitle: nil, preview: nil, swatch: nil, near: nil, actionTitle: nil, logFailure: nil, essential: false, onAction: nil)
+    }
+
+    @inline(never)
+    static func show(message: String, essential: Bool) {
+        show(message: message, subtitle: nil, preview: nil, swatch: nil, near: nil, actionTitle: nil, logFailure: nil, essential: essential, onAction: nil)
+    }
+
+    @inline(never)
+    static func show(message: String, subtitle: String?) {
+        show(message: message, subtitle: subtitle, preview: nil, swatch: nil, near: nil, actionTitle: nil, logFailure: nil, essential: false, onAction: nil)
+    }
+
+    @inline(never)
+    static func show(message: String, subtitle: String?, essential: Bool) {
+        show(message: message, subtitle: subtitle, preview: nil, swatch: nil, near: nil, actionTitle: nil, logFailure: nil, essential: essential, onAction: nil)
+    }
+
+    @inline(never)
+    static func show(message: String, actionTitle: String?, onAction: (() -> Void)?) {
+        show(message: message, subtitle: nil, preview: nil, swatch: nil, near: nil, actionTitle: actionTitle, logFailure: nil, essential: false, onAction: onAction)
+    }
+
+    @inline(never)
+    static func show(message: String, actionTitle: String?, essential: Bool, onAction: (() -> Void)?) {
+        show(message: message, subtitle: nil, preview: nil, swatch: nil, near: nil, actionTitle: actionTitle, logFailure: nil, essential: essential, onAction: onAction)
+    }
+
     @inline(never)
     static func show(
         message: String,
@@ -88,7 +119,7 @@ enum ToastHUD {
             actionTitle: actionTitle,
             onTrigger: {
                 dismissImmediate()
-                DispatchQueue.main.async { onAction?() }
+                DispatchQueue.onMain { onAction?() }
             },
             onClose: { dismissImmediate() },
             onHoverChanged: { handleHoverChanged($0, holdSeconds: holdSeconds) }
@@ -162,7 +193,7 @@ enum ToastHUD {
                 }
             }
             pendingPresentWorkItem = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            DispatchQueue.mainAfter(delay, execute: work)
         } else {
             presentPending(pending)
         }
@@ -174,7 +205,7 @@ enum ToastHUD {
         let view = ToastCardView(
             rawMessage: pending.currentMessage, subtitle: pending.currentSubtitle, preview: nil, swatch: nil,
             actionTitle: pending.actionTitle,
-            onTrigger: { dismissImmediate(); DispatchQueue.main.async { action() } },
+            onTrigger: { dismissImmediate(); DispatchQueue.onMain { action() } },
             onClose: { dismissImmediate() }, onHoverChanged: nil
         )
         pending.view = view
@@ -344,7 +375,7 @@ enum ToastHUD {
             }
         }
         dismissWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+        DispatchQueue.mainAfter(duration, execute: work)
     }
 }
 
@@ -411,15 +442,15 @@ private final class ToastCardView: NSView {
         onClose: (() -> Void)?,
         onHoverChanged: ((Bool) -> Void)?
     ) {
-        var trimmed = rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = rawMessage.trimmed
         let tone = MessageTone.classify(trimmed)
         let isWarn = tone == .warning
         let isOK = tone == .success
         if trimmed.hasPrefix("✓") || trimmed.hasPrefix("⚠") {
-            trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+            trimmed = String(trimmed.dropFirst()).trimmedSpaces
         }
         self.cleanMessage = trimmed
-        self.subtitle = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.subtitle = subtitle?.trimmed
         self.preview = preview.flatMap { Self.makeCompactThumb($0) }
         self.swatch = swatch
         self.actionTitle = actionTitle
@@ -486,8 +517,8 @@ private final class ToastCardView: NSView {
     }
 
     func updateProgress(message: String, subtitle: String?, progress: Double?) {
-        cleanMessage = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.subtitle = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleanMessage = message.trimmed
+        self.subtitle = subtitle?.trimmed
         progressFraction = progress
         if let bar = progressBarLayer, let frac = progress {
             CATransaction.begin()

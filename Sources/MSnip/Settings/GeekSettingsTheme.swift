@@ -399,6 +399,11 @@ extension GeekTheme {
     }
 
     @inline(never)
+    static func drawText(_ text: String, in rect: CGRect, font: NSFont, color: NSColor) {
+        drawText(text, in: rect, font: font, color: color, align: .left)
+    }
+
+    @inline(never)
     static func drawText(
         _ text: String,
         in rect: CGRect,
@@ -652,7 +657,7 @@ final class GeekBrandTitleView: NSView {
     private var currentHoverTip: String? {
         if let update = availableUpdateVersion {
             let header = L("发现新版本 v%@ · 点击更新", update)
-            if let notes = availableUpdateNotes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+            if let notes = availableUpdateNotes?.trimmed, !notes.isEmpty {
                 return "\(header)\n\n\(notes)"
             }
             return header

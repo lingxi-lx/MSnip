@@ -480,7 +480,7 @@ final class GeekInputBox: NSView, NSViewToolTipOwner, SurfaceRefreshable {
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
         guard !(field is NSSecureTextField) else { return "" }
         if let hint = hintToolTip, !hint.isEmpty { return hint }
-        return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return field.stringValue.trimmed
     }
 
     override func viewDidMoveToWindow() {

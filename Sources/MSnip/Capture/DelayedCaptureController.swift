@@ -170,7 +170,7 @@ final class DelayedCaptureController {
         let callback = onFire
         teardown()
         // 留出 50ms 确保倒计时悬浮窗从合成器彻底消失后再冻结抓屏，画面绝不残影
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        DispatchQueue.mainAfter(0.05) {
             callback?()
         }
     }

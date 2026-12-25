@@ -63,7 +63,7 @@ enum SelectionTextGrabber {
         guard ProcessInfo.processInfo.systemUptime - note.at <= 0.9,
               NSPasteboard.general.changeCount != note.beforeCount,
               let str = NSPasteboard.general.string(forType: .string) else { return nil }
-        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = str.trimmed
         return trimmed.isEmpty ? nil : str
     }
 
@@ -157,14 +157,14 @@ enum SelectionTextGrabber {
     /// 没有菜单项时只对文字元素或终端 / 编辑器发带标记的 `⌘V`，其余情况（远程桌面、虚拟机）提示用户手动粘贴
     @discardableResult
     static func pasteBack(text: String, to targetApp: NSRunningApplication?, onCompleted: (() -> Void)? = nil) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         guard !trimmed.isEmpty, let app = targetApp, !app.isTerminated, AXIsProcessTrusted() else {
             return false
         }
         guard ClipboardAndSave.copyText(text) else { return false }
         let expectedCount = NSPasteboard.general.changeCount
         app.activate(options: [])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+        DispatchQueue.mainAfter(0.09) {
             Task { @MainActor in
                 let command = await planClipboardCommand(
                     pid: app.processIdentifier, bundleID: app.bundleIdentifier, commandKey: "V", pointer: nil
@@ -364,7 +364,7 @@ enum SelectionTextGrabber {
         }
         let restore = !Task.isCancelled && (automatic == nil || text != nil) && pb.changeCount == (before &+ 1)
         borrow.finish(restoreAt: restore ? before &+ 1 : nil)
-        guard restore, let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard restore, let text, !text.trimmed.isEmpty else { return nil }
         return text
     }
 
@@ -490,7 +490,7 @@ enum SelectionTextGrabber {
               input.isCurrent(), input.send(kVK_ANSI_V) else { return .unreadable }
         // 已发出粘贴后即使新任务取消本次请求，也要给目标应用留出读取时间。
         await withCheckedContinuation { done in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { done.resume() }
+            DispatchQueue.mainAfter(0.18) { done.resume() }
         }
         return nil
     }

@@ -295,7 +295,7 @@ extension OverlayView {
     /// 原位译文已显示时 ⇧↩ 只复制译文文字并结束截图（翻译不再自动写剪贴板）；没有译文时返回 false，⇧↩ 照旧截取当前窗口
     func copyInPlaceTranslationAndFinish() -> Bool {
         guard toolbar.inPlaceTranslateActive,
-              let text = cachedInPlaceTranslate?.seed.preTranslatedText?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let text = cachedInPlaceTranslate?.seed.preTranslatedText?.trimmed,
               !text.isEmpty else { return false }
         ClipboardAndSave.copyText(text)
         ToastHUD.show(message: L("✓ 已复制译文（%@ 字）", text.count))
@@ -423,7 +423,7 @@ private enum InPlaceTranslateRenderer {
 
         for (i, blk) in blocks.enumerated() where translations.indices.contains(i) {
             guard let rawText = translations[i] else { continue }
-            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = rawText.trimmed
             guard !text.isEmpty else { continue }
 
             let lineHPx = max(12, blk.avgLineHeight * H)

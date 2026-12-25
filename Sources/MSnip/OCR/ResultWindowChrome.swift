@@ -181,7 +181,7 @@ final class AppSwitchAutoClose {
                 window.close()
             }
             pending = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+            DispatchQueue.mainAfter(0.15, execute: work)
         }
     }
 

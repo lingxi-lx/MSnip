@@ -74,7 +74,7 @@ public enum LLMProtocolHelpers {
             return URL(string: raw)
         }
         let base = normalizedGeminiBase(raw)
-        var cleanModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        var cleanModel = model.trimmed
         if cleanModel.hasPrefix("models/") { cleanModel = String(cleanModel.dropFirst("models/".count)) }
         let encodedModel = cleanModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cleanModel
         let action = stream ? "streamGenerateContent?alt=sse" : "generateContent"
@@ -90,7 +90,7 @@ public enum LLMProtocolHelpers {
 
     /// 判定模型是否禁止传入自定义 `temperature`（如 OpenAI o1/o3/o4/gpt-5 及 Kimi K2.5）
     public static func modelRequiresDefaultTemperature(_ model: String) -> Bool {
-        let leaf = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(separator: "/").last.map(String.init) ?? ""
+        let leaf = model.trimmed.lowercased().split(separator: "/").last.map(String.init) ?? ""
         return leaf == "o1" || leaf.hasPrefix("o1-") || leaf == "o3" || leaf.hasPrefix("o3-")
             || leaf == "o4" || leaf.hasPrefix("o4-") || leaf == "gpt-5" || leaf.hasPrefix("gpt-5-")
             || leaf.hasPrefix("gpt-5.") || leaf.hasPrefix("kimi-k2.5") || leaf.hasPrefix("qwen-mt")
@@ -98,7 +98,7 @@ public enum LLMProtocolHelpers {
 
     /// 判定模型是否不支持 `role: "system"`（如早期 o1-mini/o1-preview、qwen-mt 系列）
     public static func modelDisallowsSystemRole(_ model: String) -> Bool {
-        let leaf = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(separator: "/").last.map(String.init) ?? ""
+        let leaf = model.trimmed.lowercased().split(separator: "/").last.map(String.init) ?? ""
         return leaf.hasPrefix("o1-mini") || leaf.hasPrefix("o1-preview") || leaf.hasPrefix("qwen-mt")
     }
 
@@ -106,7 +106,7 @@ public enum LLMProtocolHelpers {
     /// 标准非思考模型（如 `gpt-4o`）返回空字典，避免无谓触发 400。
     @inline(never)
     public static func disableThinkingBodyPatch(kind: TranslationProviderKind, model: String) -> [String: Any] {
-        let leaf = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(separator: "/").last.map(String.init) ?? ""
+        let leaf = model.trimmed.lowercased().split(separator: "/").last.map(String.init) ?? ""
         switch kind {
         case .anthropicCompatible:
             return ["thinking": ["type": "disabled"]]
@@ -149,7 +149,7 @@ public enum LLMProtocolHelpers {
     /// 判定是否为本机或私有局域网自建地址（支持无 API Key 直接就绪）
     @inline(never)
     public static func isLocalOrPrivateEndpoint(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard !trimmed.isEmpty else { return false }
         let lower = trimmed.lowercased()
         if lower.contains(":11434") { return true }
@@ -179,7 +179,7 @@ public enum LLMProtocolHelpers {
                 if let end = text.range(of: closeTag, options: .caseInsensitive, range: start.upperBound..<text.endIndex) {
                     text.removeSubrange(start.lowerBound..<end.upperBound)
                     searchStart = start.lowerBound
-                } else if text[..<start.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                } else if text[..<start.lowerBound].trimmed.isEmpty {
                     // 未闭合的思考标签仅在位于回复最开头时隐藏（流式思考中），避免正文中间的字面 `<think>` 误截断译文
                     text.removeSubrange(start.lowerBound..<text.endIndex)
                     break
@@ -191,7 +191,7 @@ public enum LLMProtocolHelpers {
                 text.removeSubrange(text.startIndex..<orphanClose.upperBound)
             }
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.trimmed
     }
 
     /// 解析 OpenAI / Anthropic / Ollama / Gemini 的模型列表 JSON
@@ -219,7 +219,7 @@ public enum LLMProtocolHelpers {
     }
 
     private static func stripTrailingSlashes(_ raw: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw.trimmed
         while s.hasSuffix("/") { s.removeLast() }
         return s
     }
@@ -396,7 +396,7 @@ public extension LLMProtocolHelpers {
     static func unpackPartialNumberedLines(_ raw: String, count: Int, sources: [String]? = nil) -> PartialBatchParse {
         guard count > 0 else { return PartialBatchParse(slots: [], readyCount: 0, completedCount: 0) }
         if count == 1 {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = raw.trimmed
             if trimmed.isEmpty { return PartialBatchParse(slots: [nil], readyCount: 0, completedCount: 0) }
             return PartialBatchParse(slots: [trimmed], readyCount: 1, completedCount: 0)
         }
@@ -407,12 +407,12 @@ public extension LLMProtocolHelpers {
         var continuationLeft = (0..<count).map { i -> Int in
             guard let sources, sources.indices.contains(i) else { return Int.max }
             let lines = sources[i].components(separatedBy: .newlines)
-                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+                .filter { !$0.trimmedSpaces.isEmpty }.count
             return max(0, lines - 1)
         }
 
         for line in raw.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let trimmed = line.trimmedSpaces
             if trimmed.isEmpty { continue }
             if trimmed.hasPrefix("```") { continue }
             if trimmed.hasPrefix("⟦") {
@@ -428,16 +428,16 @@ public extension LLMProtocolHelpers {
                     continue
                 }
                 activeIdx = n - 1
-                var content = String(trimmed[trimmed.index(after: closeIdx)...]).trimmingCharacters(in: .whitespaces)
+                var content = String(trimmed[trimmed.index(after: closeIdx)...]).trimmedSpaces
                 if let stray = content.lastIndex(of: "⟦"), content[stray...].firstIndex(of: "⟧") == nil {
-                    content = String(content[..<stray]).trimmingCharacters(in: .whitespaces)
+                    content = String(content[..<stray]).trimmedSpaces
                 }
                 if !content.isEmpty { slots[n - 1] = content }
             } else if let cur = activeIdx, continuationLeft[cur] > 0 {
                 continuationLeft[cur] -= 1
                 var piece = trimmed
                 if let stray = piece.lastIndex(of: "⟦"), piece[stray...].firstIndex(of: "⟧") == nil {
-                    piece = String(piece[..<stray]).trimmingCharacters(in: .whitespaces)
+                    piece = String(piece[..<stray]).trimmedSpaces
                 }
                 if !piece.isEmpty {
                     slots[cur] = slots[cur].map { "\($0)\n\(piece)" } ?? piece
@@ -460,7 +460,7 @@ public extension LLMProtocolHelpers {
             return result
         }
         let fallback = raw.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { $0.trimmedSpaces }
             .filter { !$0.isEmpty && !$0.hasPrefix("```") }
         for i in 0..<min(result.count, fallback.count) { result[i] = fallback[i] }
         return result
@@ -631,7 +631,7 @@ public enum LLMQuickPreset: String, CaseIterable, Sendable {
 
     /// 根据接口地址域名自动反查对应的官方预设（供「获取 Key ↗」与快捷模版自动回显）
     public static func match(endpoint raw: String) -> LLMQuickPreset? {
-        let ep = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let ep = raw.trimmed.lowercased()
         guard !ep.isEmpty else { return nil }
         return allCases.first { preset in preset.spec.hosts.contains { ep.contains($0) } }
     }

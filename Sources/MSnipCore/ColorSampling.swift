@@ -116,7 +116,7 @@ public extension RGBAColor {
 
     /// 解析剪贴板中的 `#RRGGBB` / `#RGB` / `rgb(r, g, b)` 色值文本（供 `⌘2` 一键生成色彩贴图卡）
     static func parseColorString(_ raw: String, allowBareHex: Bool = true) -> RGBAColor? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard trimmed.count >= 3, trimmed.count <= 32 else { return nil }
 
         let hexCandidate = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : (allowBareHex ? trimmed : "")
@@ -133,9 +133,9 @@ public extension RGBAColor {
             let body = String(lower.dropFirst(4).dropLast())
             let parts = body.components(separatedBy: ",")
             if parts.count == 3,
-               let r = Int(parts[0].trimmingCharacters(in: .whitespaces)), (0...255).contains(r),
-               let g = Int(parts[1].trimmingCharacters(in: .whitespaces)), (0...255).contains(g),
-               let b = Int(parts[2].trimmingCharacters(in: .whitespaces)), (0...255).contains(b) {
+               let r = Int(parts[0].trimmedSpaces), (0...255).contains(r),
+               let g = Int(parts[1].trimmedSpaces), (0...255).contains(g),
+               let b = Int(parts[2].trimmedSpaces), (0...255).contains(b) {
                 return RGBAColor(UInt8(r), UInt8(g), UInt8(b))
             }
         }

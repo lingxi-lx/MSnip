@@ -84,7 +84,7 @@ final class ShelfStore {
 
     @discardableResult
     func addText(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard !trimmed.isEmpty else { return false }
         let previous = customItems
         let previewTitle = trimmed.splitLines().first.map { String($0.prefix(26)) } ?? L("文本片段")
@@ -94,10 +94,10 @@ final class ShelfStore {
     }
 
     static func resolveClipboardLocalFileURL(from raw: String) -> URL? {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw.trimmed
         guard !s.isEmpty, !s.contains("\n"), !s.contains("\r") else { return nil }
         for q in ["\"", "'", "`"] where s.count >= 2 && s.hasPrefix(q) && s.hasSuffix(q) {
-            s = String(s.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+            s = String(s.dropFirst().dropLast()).trimmed
         }
         guard s.hasPrefix("/") || s.hasPrefix("~/") || s.lowercased().hasPrefix("file://"),
               let hit = SelectionActionResolver.detectLocalPath(in: s), !hit.isDirectory else { return nil }
@@ -360,7 +360,7 @@ final class ShelfEdgeWatcher {
         if let scObs { NotificationCenter.default.removeObserver(scObs) }
         for obs in wsObs { NSWorkspace.shared.notificationCenter.removeObserver(obs) }
         if !panels.isEmpty {
-            DispatchQueue.main.async { panels.forEach { $0.orderOut(nil) } }
+            DispatchQueue.onMain { panels.forEach { $0.orderOut(nil) } }
         }
     }
 
@@ -586,7 +586,7 @@ final class ShelfEdgeWatcher {
             }
         }
         workspaceRefreshWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+        DispatchQueue.mainAfter(1.5, execute: work)
     }
 
     private func screenState(forScreenFrame scrFrame: CGRect) -> ScreenTriggerState {

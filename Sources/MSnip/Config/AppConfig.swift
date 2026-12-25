@@ -536,7 +536,7 @@ enum AppConfigPortability {
         MSnip Diagnostic Report
         -----------------------
         App: MSnip v\(ver) (\(build))
-        Bundle: \(Bundle.main.bundlePath)
+        Bundle: \(DiagnosticLogText.sanitize(Bundle.main.bundlePath))
         Architecture: \(arch)
         macOS: \(osVer)
         Code Signature Stable: \(signed ? "Yes" : "Ad-hoc/Dev")

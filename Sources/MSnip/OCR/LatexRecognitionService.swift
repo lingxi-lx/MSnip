@@ -103,7 +103,7 @@ enum LatexRecognitionService {
                 modelOverride: config.visionModelOverride,
                 maxTokens: 2048
             )
-            let modelTag = config.visionModelOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+            let modelTag = config.visionModelOverride.trimmed
             let label = modelTag.isEmpty ? profile.displayName : "\(profile.displayName) · \(modelTag)"
             return try makeOutcome(raw: raw, provider: label, t0: t0)
 
@@ -117,13 +117,13 @@ enum LatexRecognitionService {
         config: LatexRecognitionConfig
     ) throws -> (request: URLRequest, provider: String)? {
         if config.engineKind == .simpleTex {
-            let token = config.simpleTexToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            let token = config.simpleTexToken.trimmed
             guard !token.isEmpty else { return nil }
             guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
             return (try buildSimpleTexRequest(payload: imgPayload, token: token), "SimpleTex")
         }
-        let appID = config.mathpixAppID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let appKey = config.mathpixAppKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let appID = config.mathpixAppID.trimmed
+        let appKey = config.mathpixAppKey.trimmed
         guard !appID.isEmpty, !appKey.isEmpty else { return nil }
         guard let imgPayload = VisionLLMOCRService.encodeForUpload(image: image, maxLongSide: 1600, maxBytes: 2_800_000) else { throw LatexError.imageEncodeFailed }
         return (try buildMathpixRequest(payload: imgPayload, appID: appID, appKey: appKey), "Mathpix")

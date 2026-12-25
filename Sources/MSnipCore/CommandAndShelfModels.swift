@@ -103,7 +103,7 @@ public struct OCRAutoOpenPolicy: Codable, Equatable, Sendable {
 
     /// 解析用户输入的阈值文本（空字符串 / 0 / 不限 / off 均视为 0；带单位如 "20行"、"500字" 也能识别）
     public static func parseLimit(_ raw: String, range: ClosedRange<Int>, fallback: Int) -> Int {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         if trimmed.isEmpty { return 0 }
         let lower = trimmed.lowercased()
         if lower == "off" || lower == "none" || trimmed == "不限" || trimmed == "无" { return 0 }
@@ -166,7 +166,7 @@ public enum MSnipLaunchCommand: String, CaseIterable, Codable, Sendable {
     /// 解析命令行参数（支持 `--enter=ocr` / `--ocr` / `--capture` / `--shelf` 等常见写法）
     public static func parse(arguments: [String]) -> MSnipLaunchCommand? {
         for raw in arguments.dropFirst() {
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = raw.trimmed
             guard !trimmed.isEmpty else { continue }
             if trimmed.lowercased().hasPrefix("--enter=") {
                 let val = String(trimmed.dropFirst("--enter=".count))
@@ -380,10 +380,10 @@ public enum ShelfDynamicIslandDetector {
     ]
 
     private static func isIgnoredWindow(_ w: ShelfExternalWindow) -> Bool {
-        if let bid = w.bundleIdentifier?.trimmingCharacters(in: .whitespaces).lowercased(), !bid.isEmpty {
+        if let bid = w.bundleIdentifier?.trimmedSpaces.lowercased(), !bid.isEmpty {
             if bid.hasPrefix("com.apple.") || bid == "top.xy.msnip" { return true }
         }
-        return ignoredOwners.contains(w.ownerName.trimmingCharacters(in: .whitespaces).lowercased())
+        return ignoredOwners.contains(w.ownerName.trimmedSpaces.lowercased())
     }
 
     /// 在目标屏幕上探测是否存在停靠于物理顶边中央的第三方灵动岛悬浮窗，并返回其有效横向区间

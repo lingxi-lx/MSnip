@@ -147,7 +147,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                 }
             }
             pendingLaunchSettingsWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+            DispatchQueue.mainAfter(0.28, execute: work)
         }
         NotificationCenter.default.addObserver(forName: .msnipOpenTranslationSettings, object: nil, queue: .main) { [weak self] _ in
             runOnMain { [weak self] in self?.openTranslationSettings() }
@@ -178,7 +178,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMe
                     }
                 }
                 self.axRefreshWorkItem = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+                DispatchQueue.mainAfter(0.15, execute: work)
             }
         }
         setupSelectionBubble()

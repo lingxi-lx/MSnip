@@ -123,7 +123,7 @@ extension AppController {
             let active = note.object as? Bool ?? false
             MainActor.assumeIsolated { self?.showVisionPreparationWait(active) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 45) { VisionWorkerClient.shared.prewarmIfNeeded() }
+        DispatchQueue.mainAfter(45) { VisionWorkerClient.shared.prewarmIfNeeded() }
     }
 
     private func showVisionPreparationWait(_ active: Bool) {

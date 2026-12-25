@@ -158,7 +158,7 @@ public enum BackdropBeautifier {
         ctx.restoreGState()
 
         // 5) 可选右下角轻量文字水印
-        let wm = watermarkText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wm = watermarkText.trimmed
         if !wm.isEmpty {
             drawWatermark(wm, in: ctx, canvasW: CGFloat(canvasW), scale: scale, lightBg: style.isLightBackdrop)
         }

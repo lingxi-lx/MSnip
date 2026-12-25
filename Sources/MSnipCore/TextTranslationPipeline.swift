@@ -11,7 +11,7 @@ public enum TextTranslationPipeline {
 
     /// 智能合并 PDF / 终端复制带来的硬换行：单行文本原样清洗零宽字符，多行复用 `OCRTextFormatter.mergeTranscriptLines`
     public static func mergeLineBreaks(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard !trimmed.isEmpty else { return "" }
         if trimmed.rangeOfCharacter(from: .newlines) == nil {
             return OCRTextFormatter.sanitizeLine(trimmed)
@@ -31,7 +31,7 @@ public enum TextTranslationPipeline {
 
     /// 判断文本是否包含适合一键合并的多行硬换行
     public static func hasMultipleLines(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         return trimmed.rangeOfCharacter(from: .newlines) != nil
     }
 
@@ -50,14 +50,14 @@ public enum TextTranslationPipeline {
     """.wordList
 
     public static func isSensitiveBundleID(_ bundleID: String?) -> Bool {
-        guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+        guard let raw = bundleID?.trimmed.lowercased(),
               !raw.isEmpty else { return false }
         return sensitiveBundlePrefixes.contains { raw.hasPrefix($0) }
     }
 
     /// 判定输入是否适合顺手查询 macOS 系统内建词典（单行、1–3 个词、含字母且非 URL/路径/代码表达式）
     public static func isLikelyDictionaryQuery(_ raw: String) -> Bool {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = raw.trimmed
         guard !s.isEmpty, s.count <= 40, !s.contains("\n"), !s.contains("\r") else { return false }
         let lower = s.lowercased()
         if lower.contains("://") || lower.hasPrefix("www.") || s.contains("@") || s.contains("/") || s.contains("\\") {
@@ -83,10 +83,10 @@ public enum TextTranslationPipeline {
             .replacingOccurrences(of: "\u{200B}", with: "")
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
         guard !cleaned.isEmpty else { return nil }
 
-        var headword = fallbackQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        var headword = fallbackQuery.trimmed
         var phonetic: String?
         var body = cleaned
 
@@ -94,9 +94,9 @@ public enum TextTranslationPipeline {
         if let firstPipe = cleaned.firstIndex(of: "|") {
             let afterFirst = cleaned.index(after: firstPipe)
             if let secondPipe = cleaned[afterFirst...].firstIndex(of: "|") {
-                let hw = cleaned[..<firstPipe].trimmingCharacters(in: .whitespacesAndNewlines)
-                let ph = cleaned[afterFirst..<secondPipe].trimmingCharacters(in: .whitespacesAndNewlines)
-                let rest = cleaned[cleaned.index(after: secondPipe)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                let hw = cleaned[..<firstPipe].trimmed
+                let ph = cleaned[afterFirst..<secondPipe].trimmed
+                let rest = cleaned[cleaned.index(after: secondPipe)...].trimmed
                 if !hw.isEmpty, hw.count <= 48, !rest.isEmpty {
                     headword = hw
                     if !ph.isEmpty, ph.count <= 48 { phonetic = "/\(ph)/" }
@@ -105,12 +105,12 @@ public enum TextTranslationPipeline {
             }
         } else if let slashStart = cleaned.firstIndex(of: "/") {
             // 格式 2：斜杠音标 `word /wɜːd/ n. ...`
-            let prefix = cleaned[..<slashStart].trimmingCharacters(in: .whitespacesAndNewlines)
+            let prefix = cleaned[..<slashStart].trimmed
             let afterStart = cleaned.index(after: slashStart)
             if !prefix.isEmpty, prefix.count <= 48,
                let slashEnd = cleaned[afterStart...].firstIndex(of: "/") {
-                let ph = cleaned[afterStart..<slashEnd].trimmingCharacters(in: .whitespacesAndNewlines)
-                let rest = cleaned[cleaned.index(after: slashEnd)...].trimmingCharacters(in: .whitespacesAndNewlines)
+                let ph = cleaned[afterStart..<slashEnd].trimmed
+                let rest = cleaned[cleaned.index(after: slashEnd)...].trimmed
                 if !ph.isEmpty, ph.count <= 48, !rest.isEmpty {
                     headword = prefix
                     phonetic = "/\(ph)/"
@@ -118,14 +118,14 @@ public enum TextTranslationPipeline {
                 }
             }
         } else if body.lowercased().hasPrefix(headword.lowercased() + " ") {
-            let dropped = body.dropFirst(headword.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            let dropped = body.dropFirst(headword.count).trimmed
             if !dropped.isEmpty { body = dropped }
         }
 
         // 压缩连续多余空白并限制超长百科词条体积，保持浮窗卡片清爽可读
         let compactBody = body
             .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { $0.trimmedSpaces }
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         guard !compactBody.isEmpty else { return nil }
@@ -177,7 +177,7 @@ public enum TextTranslationPipeline {
         let ns = text as NSString
         guard nsRange.location <= ns.length, nsRange.length <= ns.length - nsRange.location else { return nil }
         let slice = ns.substring(with: nsRange)
-        return slice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : slice
+        return slice.trimmed.isEmpty ? nil : slice
     }
 }
 
@@ -254,7 +254,7 @@ public struct TextTranslationHistoryItem: Equatable, Identifiable, Sendable {
             .replacingOccurrences(of: "\r\n", with: " ")
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
         if single.count <= maxLength { return single }
         return String(single.prefix(max(1, maxLength - 1))) + "…"
     }
@@ -270,8 +270,8 @@ public struct TextTranslationHistoryRing: Sendable {
     }
 
     public mutating func record(_ item: TextTranslationHistoryItem) {
-        let src = item.sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let dst = item.translatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let src = item.sourceText.trimmed
+        let dst = item.translatedText.trimmed
         guard !src.isEmpty, !dst.isEmpty else { return }
 
         var mergedResults = item.results
@@ -561,7 +561,7 @@ public enum SelectionGestureFilter {
 
     /// 判定 AX 返回 `.unavailable` 时是否允许启用悬浮译标的剪贴板兜底（排除敏感应用、访达与画布类应用）
     public static func allowsClipboardBubbleFallback(forBundleID bundleID: String?) -> Bool {
-        guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return false }
+        guard let raw = bundleID?.trimmed, !raw.isEmpty else { return false }
         let lower = raw.lowercased()
         if TextTranslationPipeline.isSensitiveBundleID(lower) { return false }
         if clipboardFallbackExcludedBundleIDs.contains(lower) { return false }
@@ -625,7 +625,7 @@ public enum SelectionGestureFilter {
 
     /// 数字也可复制、搜索和暂存。按完整字符判断，避免把符号附带的变体选择符算成文字。
     public static func isValidBubbleSelection(_ raw: String?) -> Bool {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let trimmed = raw?.trimmed,
               !trimmed.isEmpty, trimmed.count <= maxBubbleSelectionLength else { return false }
         if trimmed.hasPrefix("~/") && trimmed.count >= 3 { return true }
         return trimmed.contains { $0.isLetter || $0.isNumber }
@@ -663,7 +663,7 @@ public enum SpeechVoiceSelector {
     }
 
     static func normalizeLang(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        raw.trimmed
             .replacingOccurrences(of: "_", with: "-")
             .lowercased()
     }
@@ -688,13 +688,13 @@ public enum SpeechVoiceSelector {
         var byLang: [String: String] = [:]
         func extractID(_ value: Any) -> String? {
             if let s = value as? String {
-                let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                let t = s.trimmed
                 return t.isEmpty ? nil : t
             }
             if let dict = value as? [String: Any] {
                 for key in ["voiceId", "voiceIdentifier", "identifier"] {
                     if let s = dict[key] as? String {
-                        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let t = s.trimmed
                         if !t.isEmpty { return t }
                     }
                 }
@@ -755,7 +755,7 @@ public enum SpeechVoiceSelector {
         preferredID: String? = nil
     ) -> String? {
         let target = normalizeLang(language)
-        if let pref = preferredID?.trimmingCharacters(in: .whitespacesAndNewlines), !pref.isEmpty,
+        if let pref = preferredID?.trimmed, !pref.isEmpty,
            let matched = candidates.first(where: { $0.identifier == pref && isLanguageCompatible($0.language, for: target) }) {
             return matched.identifier
         }

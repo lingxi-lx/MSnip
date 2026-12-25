@@ -15,7 +15,7 @@ public struct SelectionRelativePath: Equatable, Sendable {
     public init?(_ raw: String) {
         typealias Resolver = SelectionActionResolver
         guard raw.utf8.count <= 1024 else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         var token = Resolver.stripWrappers(trimmed, trailing: ",;!?，；！？。")
         if token.hasSuffix("."), !token.hasSuffix("..") { token.removeLast() }
         guard !token.isEmpty, !token.hasPrefix("/"), !token.hasPrefix("~"), !token.contains("//"),

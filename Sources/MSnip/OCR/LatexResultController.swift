@@ -148,7 +148,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
     }
 
     func copyFormula(as format: LatexWrapFormat) {
-        let raw = codeTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = codeTextView.string.trimmed
         guard !raw.isEmpty else { return }
         config.preferredWrap = format
         config.save()
@@ -229,7 +229,7 @@ final class LatexResultController: NSObject, NSWindowDelegate, NSTextViewDelegat
             }
         }
         renderDebounceWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+        DispatchQueue.mainAfter(0.18, execute: work)
     }
 }
 

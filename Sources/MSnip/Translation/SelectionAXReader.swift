@@ -368,7 +368,7 @@ enum SelectionAXReader {
     }
 
     private static func nonblank(_ text: String?) -> String? {
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let text, !text.trimmed.isEmpty else { return nil }
         return text
     }
 }

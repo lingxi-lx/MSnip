@@ -228,7 +228,7 @@ public struct LiveTextDocument: Sendable {
 
         var foundLinks: [LiveTextLink] = []
         for bc in barcodes where bc.box.width > 0.002 && bc.box.height > 0.002 {
-            let trimmed = bc.payload.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = bc.payload.trimmed
             guard !trimmed.isEmpty else { continue }
             let low = trimmed.lowercased()
             let url = (low.hasPrefix("http://") || low.hasPrefix("https://")) ? URL(string: trimmed) : nil

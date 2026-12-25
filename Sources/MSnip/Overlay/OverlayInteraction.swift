@@ -630,7 +630,7 @@ extension OverlayView {
 
     func commitTextEditing() {
         guard let field = textField, let origin = editingTextOrigin else { return }
-        let content = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let content = field.stringValue.trimmed
         let existing = editingExistingIndex
         let tail = editingTextTail
         field.removeFromSuperview()

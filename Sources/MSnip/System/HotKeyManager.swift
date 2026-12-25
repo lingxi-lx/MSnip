@@ -12,7 +12,7 @@ final class HotKeyDelivery {
     nonisolated init() {}
 
     nonisolated func enqueue(_ action: GlobalHotKeyAction) {
-        DispatchQueue.main.async { [weak self] in self?.onTrigger?(action) }
+        DispatchQueue.onMain { [weak self] in self?.onTrigger?(action) }
     }
 }
 

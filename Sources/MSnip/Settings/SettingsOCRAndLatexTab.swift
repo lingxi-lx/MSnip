@@ -419,7 +419,7 @@ extension TranslationSettingsWindow {
         pasteBtn.frame = NSRect(x: ctrlX + boxW + 6, y: ctrlY, width: 50, height: ctrlH)
         pasteBtn.autoresizingMask = [.minXMargin]
         pasteBtn.onClick = { [weak self] in
-            if let s = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+            if let s = NSPasteboard.general.string(forType: .string)?.trimmed, !s.isEmpty {
                 sf.stringValue = s; self?.commitOCRAndLatexEdits(); self?.saveOCRAndLatexConfigs()
             }
         }
@@ -621,7 +621,7 @@ extension TranslationSettingsWindow {
         guard ocrLatex.ocrEnginePill != nil else { return }
         func apply(_ field: NSTextField?, to value: inout String) {
             guard let text = field?.stringValue, text != value else { return }
-            value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            value = text.trimmed
         }
         apply(ocrLatex.ocrVisionModelField, to: &ocrLatex.ocrConfig.visionModelOverride)
         apply(ocrLatex.baiduKeyField, to: &ocrLatex.ocrConfig.baiduAPIKey)

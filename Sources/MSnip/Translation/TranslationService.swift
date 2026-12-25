@@ -101,7 +101,7 @@ final class TranslationService {
         hostWindow: NSWindow? = nil,
         onStreamChunk: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> RunResult {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         guard !trimmed.isEmpty else {
             return RunResult(translatedText: "", providerName: "", profileID: nil, usedFallback: false, elapsedMs: 0)
         }
@@ -189,7 +189,7 @@ final class TranslationService {
         hostWindow: NSWindow? = nil,
         onStreamChunk: (@MainActor @Sendable (String) -> Void)? = nil
     ) async throws -> RunResult {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         guard !trimmed.isEmpty else {
             return RunResult(translatedText: "", providerName: profile.displayName, profileID: profile.id, usedFallback: false, elapsedMs: 0)
         }
@@ -308,7 +308,7 @@ final class TranslationService {
         switch profile.kind {
         case .appleNative:
             let paragraphs = text.components(separatedBy: "\n")
-            let nonEmptyIdx = paragraphs.indices.filter { !paragraphs[$0].trimmingCharacters(in: .whitespaces).isEmpty }
+            let nonEmptyIdx = paragraphs.indices.filter { !paragraphs[$0].trimmedSpaces.isEmpty }
             let inputs = nonEmptyIdx.map { paragraphs[$0] }
             let translated = try await AppleNativeTranslator.translateBatch(lines: inputs, source: source, target: target, hostWindow: hostWindow)
             var merged = paragraphs
@@ -333,7 +333,7 @@ final class TranslationService {
         case .googleFree, .microsoft, .tencent, .baidu, .youdao, .caiyun, .niutrans, .deepl, .customWebhook:
             // 仅送出非空行并按原索引回填，彻底杜绝空行引发腾讯云报错或百度/有道/DeepLX 尾部残留未译原文
             let paragraphs = text.components(separatedBy: "\n")
-            let nonEmptyIdx = paragraphs.indices.filter { !paragraphs[$0].trimmingCharacters(in: .whitespaces).isEmpty }
+            let nonEmptyIdx = paragraphs.indices.filter { !paragraphs[$0].trimmedSpaces.isEmpty }
             guard !nonEmptyIdx.isEmpty else { onStreamChunk?(""); return "" }
             let inputs = nonEmptyIdx.map { paragraphs[$0] }
             let translated = try await CloudAPITranslator.translateLines(lines: inputs, source: source, target: target, profile: profile)

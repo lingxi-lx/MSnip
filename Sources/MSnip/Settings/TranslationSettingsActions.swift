@@ -61,7 +61,7 @@ extension TranslationSettingsWindow {
         case .googleFree:  return L("Google 翻译 · 免密钥直连")
         case .microsoft:   return L("微软 Azure 翻译 · 填入订阅密钥即用")
         case .openAICompatible, .openAIResponses, .anthropicCompatible, .geminiNative:
-            let m = p.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let m = p.model.trimmed
             let tag = m.isEmpty ? L("默认模型") : L("模型 %@", m)
             return p.isLocalNoKeyEndpoint ? L("%@ · 本机离线免密钥", tag) : L("%@ · 仅需填入 API 密钥", tag)
         case .tencent: return L("腾讯云机器翻译 · 填入 SecretId / SecretKey")
@@ -95,7 +95,7 @@ extension TranslationSettingsWindow {
     }
 
     func onPasteAPIKeyClicked() {
-        guard let raw = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let raw = NSPasteboard.general.string(forType: .string)?.trimmed,
               !raw.isEmpty else {
             testStatusLabel.setTextWithTooltip(L("剪贴板中暂无文本"), color: GeekTheme.amber)
             return
@@ -254,7 +254,7 @@ extension TranslationSettingsWindow {
         let old = draft.profiles[selectedIndex]
         var p = old
         func clean(_ text: String, original: String) -> String {
-            text == original ? original : text.trimmingCharacters(in: .whitespacesAndNewlines)
+            text == original ? original : text.trimmed
         }
         let trimmedName = clean(nameField.stringValue, original: old.name)
         if !trimmedName.isEmpty { p.name = trimmedName }
@@ -435,9 +435,9 @@ extension TranslationSettingsWindow {
     func clearIncompatibleVisionOverrideIfNeeded(for target: VisionModelTarget, previousProfileID: UUID?) {
         guard let newProf = resolvedVisionProfile(for: target), newProf.id != previousProfileID else { return }
         let current = ((target == .ocr) ? ocrLatex.ocrConfig.visionModelOverride : ocrLatex.latexConfig.visionModelOverride)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
         guard !current.isEmpty else { return }
-        if current == newProf.model.trimmingCharacters(in: .whitespacesAndNewlines) || newProf.cachedModelChoices.contains(current) { return }
+        if current == newProf.model.trimmed || newProf.cachedModelChoices.contains(current) { return }
         if target == .ocr {
             ocrLatex.ocrConfig.visionModelOverride = ""
             ocrLatex.ocrVisionModelField?.stringValue = ""
@@ -514,7 +514,7 @@ extension TranslationSettingsWindow {
         }
         for prof in list {
             let isSel = currentIsLLM && (list.count == 1 ? true : effID == prof.id)
-            let defModel = prof.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let defModel = prof.model.trimmed
             let sub: String? = !prof.isConfiguredReady ? L("待填写密钥") : (defModel.isEmpty ? nil : defModel)
             items.append(MSnipOptionItem(
                 id: "llm:\(prof.id.uuidString)", title: prof.displayName,
@@ -601,7 +601,7 @@ extension TranslationSettingsWindow {
             let field = (target == .ocr) ? ocrLatex.ocrVisionModelField : ocrLatex.latexVisionModelField
             let pickBtn = (target == .ocr) ? ocrLatex.ocrVisionPickBtn : ocrLatex.latexVisionPickBtn
             if let prof = resolvedVisionProfile(for: target) {
-                let defModel = prof.model.trimmingCharacters(in: .whitespacesAndNewlines)
+                let defModel = prof.model.trimmed
                 field?.setGeekPlaceholder(defModel.isEmpty ? L("选填，留空沿用接口默认模型") : L("留空沿用：%@", defModel))
                 let count = prof.cachedModelChoices.count
                 pickBtn?.isEnabled = true
@@ -626,7 +626,7 @@ extension TranslationSettingsWindow {
         }
         let cached = prof.cachedModelChoices
         let current = ((target == .ocr) ? ocrLatex.ocrConfig.visionModelOverride : ocrLatex.latexConfig.visionModelOverride)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
         let defaultTitle = prof.model.isEmpty ? L("沿用接口默认模型") : L("沿用接口默认模型 (%@)", prof.model)
         var ordered = cached
         if !ordered.isEmpty && !prof.model.isEmpty && !ordered.contains(prof.model) { ordered.insert(prof.model, at: 0) }
@@ -749,7 +749,7 @@ extension TranslationSettingsWindow {
         guard let endpointField, (obj.object as? NSTextField) === endpointField,
               draft.profiles.indices.contains(selectedIndex),
               draft.profiles[selectedIndex].kind.isLLMProtocol else { return }
-        let ep = endpointField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ep = endpointField.stringValue.trimmed
         let matched = LLMQuickPreset.match(endpoint: ep)
         llmPresetPill.customDisplayTitle = matched?.shortName ?? L("自定义 / 中转站")
         let hasLink = (matched?.consoleURL != nil)

@@ -114,7 +114,7 @@ enum GeekAccessibility {
     /// 旁白会读出的名称：自身标签、标题，或配对的说明文字
     static func name(of view: NSView) -> String? {
         for text in [view.accessibilityLabel(), view.accessibilityTitle(), (view.accessibilityTitleUIElement() as? NSTextField)?.stringValue] {
-            if let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { return t }
+            if let t = text?.trimmed, !t.isEmpty { return t }
         }
         return nil
     }
@@ -155,7 +155,7 @@ enum GeekAccessibility {
         func visit(_ v: NSView) {
             switch v {
             case let seg as GeekSegmentedView where !seg.isHiddenOrHasHiddenAncestor:
-                if seg.segmentTitles.contains(where: { $0.trimmingCharacters(in: .whitespaces).isEmpty }) || (seg.accessibilityChildren()?.count ?? 0) != seg.segmentTitles.count {
+                if seg.segmentTitles.contains(where: { $0.trimmedSpaces.isEmpty }) || (seg.accessibilityChildren()?.count ?? 0) != seg.segmentTitles.count {
                     failures.append("\(place(seg)): every segment needs a readable title")
                 }
                 let children = seg.accessibilityChildren() as? [GeekActionAXItem] ?? []

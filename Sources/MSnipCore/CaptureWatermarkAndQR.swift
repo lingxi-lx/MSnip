@@ -86,7 +86,7 @@ public struct CaptureWatermarkConfig: Codable, Equatable, Sendable {
 
     /// 供水印渲染使用的最终文本：去首尾空白，空文案回落为 `MSnip`，开启「附加日期」时自动拼 ` · yyyy.MM.dd`
     public func resolvedText(now: Date = Date()) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         let base = trimmed.isEmpty ? "MSnip" : trimmed
         guard includeDate else { return base }
         return "\(base) · \(Self.formatDate(now))"
@@ -188,7 +188,7 @@ public struct DetectedBarcode: Equatable, Sendable {
     public static func deduplicated(_ rawItems: [DetectedBarcode]) -> [DetectedBarcode] {
         var kept: [DetectedBarcode] = []
         for item in rawItems {
-            let trimmed = item.payload.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = item.payload.trimmed
             guard !trimmed.isEmpty else { continue }
             let normalized = DetectedBarcode(payload: trimmed, box: item.box, isQRCode: item.isQRCode)
             let isSpatialDup = kept.contains { existing in
@@ -442,7 +442,7 @@ public enum ParsedBarcodePayload: Equatable, Sendable {
     case text(String)
 
     public static func parse(_ rawInput: String) -> ParsedBarcodePayload {
-        let raw = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = rawInput.trimmed
         let lower = raw.lowercased()
 
         // 1) HTTP / HTTPS 链接
@@ -479,7 +479,7 @@ public enum ParsedBarcodePayload: Equatable, Sendable {
 
         // 4) 电话 tel:
         if lower.hasPrefix("tel:") {
-            let num = String(raw.dropFirst(4)).trimmingCharacters(in: .whitespaces)
+            let num = String(raw.dropFirst(4)).trimmedSpaces
             if !num.isEmpty {
                 return .phone(number: num, raw: raw)
             }

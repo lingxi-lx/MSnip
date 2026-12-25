@@ -52,13 +52,13 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
 
     /// 可直接下拉选择的已拉取模型（接口地址与拉取时一致才给出）
     public var cachedModelChoices: [String] {
-        endpoint.trimmingCharacters(in: .whitespacesAndNewlines) == fetchedModelsEndpoint ? fetchedModels : []
+        endpoint.trimmed == fetchedModelsEndpoint ? fetchedModels : []
     }
 
     /// 记下这次拉到的模型列表与当前接口地址
     public mutating func rememberFetchedModels(_ models: [String]) {
         fetchedModels = models
-        fetchedModelsEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        fetchedModelsEndpoint = endpoint.trimmed
     }
 
     /// 逐字段宽松解码：新版本追加字段、旧版本缺字段或个别字段类型异常都不会让整份配置（含 API Key）解码失败；
@@ -67,7 +67,7 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try c.decode(TranslationProviderKind.self, forKey: .kind)
         let text: (CodingKeys) -> String = { key in (try? c.decodeIfPresent(String.self, forKey: key)) ?? "" }
-        let rawName = text(.name).trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawName = text(.name).trimmed
         self.id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         self.name = rawName.isEmpty ? Self.makePreset(kind).name : rawName
         self.kind = kind
@@ -86,9 +86,9 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
 
     /// 必填鉴权或接口参数缺项（不检查 `isEnabled`；配置完备时返回 `nil`）
     public var configurationIssue: TranslationProfileUnreadyReason? {
-        let ep = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let appId = appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ep = endpoint.trimmed
+        let key = apiKey.trimmed
+        let appId = appIdOrSecretId.trimmed
         switch kind {
         case .appleNative, .googleFree:
             return nil
@@ -110,7 +110,7 @@ public struct TranslationProviderProfile: Codable, Identifiable, Equatable, Send
             return nil // 自建 DeepLX 免 Key
         case .customWebhook:
             if ep.isEmpty { return .missingEndpoint }
-            let tpl = customBodyTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tpl = customBodyTemplate.trimmed
             return tpl.isEmpty ? .missingBodyTemplate : nil
         }
     }
@@ -496,7 +496,7 @@ public struct TranslationSettingsConfig: Codable, Equatable, Sendable {
 
     /// 按点分路径提取任意 JSON 响应字段（如 `data.translations.0.text` 或 `data`）
     public static func extractJSONPath(_ root: Any, path: String) -> String? {
-        let clean = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = path.trimmed
         if clean.isEmpty {
             return (root as? String)
         }

@@ -36,7 +36,7 @@ enum HotKeyConflictScanner {
     private static let probeSignature: OSType = 0x4D53_5052 // 'MSPR'
     private static let fnModifierBit: Int = 0x20000
     private static let carbonModMask: Int = Int(cmdKey | optionKey | controlKey | shiftKey)
-    private static let dismissedDefaultsKey = "msnip.dismissedDefaultHotKeyHints"
+    private static var dismissedDefaultsKey: String { "msnip.dismissedDefaultHotKeyHints" }
 
     static var dismissedDefaultKeys: Set<String> {
         Set(UserDefaults.standard.stringArray(forKey: dismissedDefaultsKey) ?? [])
@@ -325,7 +325,7 @@ final class HotKeyLiveDetective {
             }
         }
         timeoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+        DispatchQueue.mainAfter(duration, execute: work)
     }
 
     /// 当按键穿透到达 MSnip 窗口本身时调用：延迟 260ms 确认没有后台软件异步弹窗，再结合静态/独占扫描下结论
@@ -347,7 +347,7 @@ final class HotKeyLiveDetective {
             }
         }
         pendingLocalKeyWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+        DispatchQueue.mainAfter(0.26, execute: work)
     }
 
     func cancel() {

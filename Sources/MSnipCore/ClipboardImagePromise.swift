@@ -353,7 +353,7 @@ public enum ClipboardTerminalAdapter {
     }
 
     private static func normalized(_ bundleID: String?) -> String? {
-        guard let raw = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+        guard let raw = bundleID?.trimmed, !raw.isEmpty else {
             return nil
         }
         return raw.lowercased()

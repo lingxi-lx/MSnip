@@ -70,10 +70,10 @@ public enum DelayedCaptureSettings {
 
     public static func parseSeconds(_ raw: String, fallback: Int = defaultSeconds) -> Int {
         let cleaned = raw
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
             .replacingOccurrences(of: "秒", with: "")
             .replacingOccurrences(of: "s", with: "", options: .caseInsensitive)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmed
         guard let parsed = Int(cleaned) else { return clampedSeconds(fallback) }
         return clampedSeconds(parsed)
     }
@@ -161,7 +161,7 @@ public enum CaptureExportFormat: String, CaseIterable, Codable, Sendable {
     }
 
     public static func from(fileExtension ext: String) -> CaptureExportFormat? {
-        switch ext.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        switch ext.trimmed.lowercased() {
         case "png":         return .png
         case "jpg", "jpeg": return .jpeg
         case "heic", "heif": return .heic
@@ -341,7 +341,7 @@ public enum SaveFilenameTemplate {
         let dateStr = "\(yyyy)\(MM)\(dd)"
         let timeStr = "\(HH)\(mm)\(ss)"
 
-        let trimmed = rawTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawTemplate.trimmed
         var stem = trimmed.isEmpty ? defaultTemplate : trimmed
         let hadMillis = stem.contains("{SSS}")
 

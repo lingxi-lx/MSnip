@@ -239,7 +239,7 @@ extension TextTranslateWindowController {
         TranslationService.shared.updateSettings { $0.autoMergeLineBreaks = autoMergeLines }
 
         let current = sourceTextView.string
-        guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !current.trimmed.isEmpty else { return }
         if autoMergeLines {
             if rawSourceBeforeMerge == nil { rawSourceBeforeMerge = current }
             setSourceTextProgrammatically(TextTranslationPipeline.mergeLineBreaks(current))
@@ -252,7 +252,7 @@ extension TextTranslateWindowController {
 
     func applySplitCodeIdentifiers() {
         let current = sourceTextView.string
-        guard !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !current.trimmed.isEmpty else { return }
         let split = TextTranslationPipeline.splitCodeIdentifiers(current)
         guard split != current else { return }
         rawSourceBeforeMerge = nil
@@ -299,12 +299,12 @@ extension TextTranslateWindowController {
     }
 
     func triggerTranslationIfNonEmpty(forceRefresh: Bool = false) {
-        guard !sourceTextView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !sourceTextView.string.trimmed.isEmpty else { return }
         triggerTranslation(forceRefresh: forceRefresh)
     }
 
     func triggerTranslation(forceRefresh: Bool = false) {
-        let source = sourceTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = sourceTextView.string.trimmed
         guard !source.isEmpty else {
             window?.makeFirstResponder(sourceTextView)
             return
@@ -347,7 +347,7 @@ extension TextTranslateWindowController {
             }
         }
         streamingRelayoutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.065, execute: work)
+        DispatchQueue.mainAfter(0.065, execute: work)
     }
 
     func flushStreamingRelayoutNow() {
@@ -512,7 +512,7 @@ extension TextTranslateWindowController {
             triggerTranslation(forceRefresh: true)
             return
         }
-        let source = sourceTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source = sourceTextView.string.trimmed
         guard !source.isEmpty else { return }
         let token = translationToken
         let mode = selectedMode, tone = selectedPolishTone
@@ -529,7 +529,7 @@ extension TextTranslateWindowController {
     }
 
     func copyTextWithFeedback(_ text: String, closeAfterIfUnpinned: Bool = false) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmed
         guard !trimmed.isEmpty else { NSSound.beep(); return }
         ClipboardAndSave.copyText(trimmed)
         showTemporaryHint(selectedMode.copiedHint)
@@ -688,7 +688,7 @@ extension TextTranslateWindowController {
     func activeResultText() -> String? {
         let candidates = [activeResultCard()].compactMap { $0 } + resultCards
         for card in candidates where card.hasFinishedResult {
-            let s = card.textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = card.textView.string.trimmed
             if !s.isEmpty { return s }
         }
         return nil
@@ -756,6 +756,6 @@ extension TextTranslateWindowController {
             }
         }
         copyFeedbackWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: work)
+        DispatchQueue.mainAfter(1.4, execute: work)
     }
 }

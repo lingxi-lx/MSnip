@@ -212,7 +212,7 @@ final class ShelfPanelController: NSObject {
             }
         }
         idleTeardownWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30.0, execute: work)
+        DispatchQueue.mainAfter(30.0, execute: work)
     }
 
     func refreshIfVisible() { if isVisible { reloadCards() } }
@@ -407,7 +407,7 @@ private final class ShelfClotheslineView: NSView {
            let ns = NSImage(data: raw), let cg = ns.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             onDropImage?(ImageTransform.detachedCopy(cg)); return true
         }
-        if let txt = pb.string(forType: .string), !txt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let txt = pb.string(forType: .string), !txt.trimmed.isEmpty {
             onDropText?(txt); return true
         }
         return false

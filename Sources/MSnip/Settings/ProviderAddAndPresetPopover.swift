@@ -148,7 +148,7 @@ final class ProviderAddAndPresetPopover: NSObject, NSTableViewDataSource, NSTabl
     }
 
     private func rebuildRows(query rawQuery: String) {
-        let q = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = rawQuery.trimmed.lowercased()
         var built: [Row] = []
 
         func matches(_ opt: PickOption) -> Bool {

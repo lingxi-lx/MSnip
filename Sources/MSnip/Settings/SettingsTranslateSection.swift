@@ -167,7 +167,7 @@ extension TranslationSettingsWindow {
         default:
             if !prof.isConfiguredReady { return L("待填写密钥") }
             if prof.kind.isLLMProtocol {
-                let m = prof.model.trimmingCharacters(in: .whitespacesAndNewlines)
+                let m = prof.model.trimmed
                 return m.isEmpty ? nil : m
             }
             return L("云翻译")

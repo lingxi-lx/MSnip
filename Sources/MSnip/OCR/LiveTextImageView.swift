@@ -510,7 +510,7 @@ final class LiveTextImageView: NSView, NSUserInterfaceValidations {
     }
 
     @objc private func lookUpSelectionFromMenu() {
-        let text = selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = selectedText.trimmed
         guard !text.isEmpty else { return }
         showDefinition(for: NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 13)]), at: menuContextPoint)
     }

@@ -735,7 +735,7 @@ extension PinAnnotationCanvasView {
 
     func commitTextField() {
         guard let tf = textField, let origin = editingOrigin else { return }
-        let content = tf.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let content = tf.stringValue.trimmed
         let tail = editingTail
         tf.removeFromSuperview()
         textField = nil; editingOrigin = nil; editingTail = nil; editingOuterBox = .zero

@@ -8,7 +8,7 @@ import NaturalLanguage
 enum SystemDictionaryLookup {
     /// 后台线程查询系统内建词典（牛津英汉/美式/现代汉语等系统已启用词典），不阻塞主线程 UI
     static func lookupOffMain(_ raw: String) async -> SystemDictionaryEntry? {
-        let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = raw.trimmed
         guard TextTranslationPipeline.isLikelyDictionaryQuery(query) else { return nil }
         return await Task.detached(priority: .userInitiated) {
             let ns = query as NSString
@@ -35,7 +35,7 @@ final class SpeechPronouncer: NSObject, AVSpeechSynthesizerDelegate {
             stop()
             return
         }
-        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = text.trimmed
         guard !cleaned.isEmpty else { return }
 
         stop()
@@ -140,7 +140,7 @@ final class SpeechPronouncer: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private func resolveVoiceLanguage(text: String, hintCode: String?) -> String {
-        if let hint = hintCode?.trimmingCharacters(in: .whitespacesAndNewlines), !hint.isEmpty, hint != "auto", hint != "auto_zh_en" {
+        if let hint = hintCode?.trimmed, !hint.isEmpty, hint != "auto", hint != "auto_zh_en" {
             return bcp47ForSpeech(hint)
         }
         let sample = String(text.prefix(400))

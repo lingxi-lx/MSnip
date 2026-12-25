@@ -60,7 +60,7 @@ enum ClipboardAndSave {
     /// 从剪贴板读取非空纯文本（供贴图快捷键直接生成置顶文本便签卡）
     static func readTextFromClipboard() -> String? {
         guard let str = NSPasteboard.general.string(forType: .string) else { return nil }
-        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = str.trimmed
         return trimmed.isEmpty ? nil : str
     }
 
@@ -86,11 +86,11 @@ enum ClipboardAndSave {
             }
         }
         bringFinderFront()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: bringFinderFront)
+        DispatchQueue.mainAfter(0.08, execute: bringFinderFront)
     }
 
-    private static let copiedRecordingKey = "MSnipCopiedTemporaryRecording"
-    private static let retainedClipsKey = "MSnipRetainedTemporaryRecordings"
+    private static var copiedRecordingKey: String { "MSnipCopiedTemporaryRecording" }
+    private static var retainedClipsKey: String { "MSnipRetainedTemporaryRecordings" }
     private static let recoveryLock = NSLock()
 
     static func copyMediaFileToClipboard(fileURL: URL) {
@@ -247,7 +247,7 @@ enum ClipboardAndSave {
         quickSaveQueue.async {
             let url = writeQuickSave(cgImage: cgImage, scaleFactor: scaleFactor, dirURL: directory.url,
                                      format: format, exportAt1x: exportAt1x, filenameTemplate: filenameTemplate, date: requestedAt)
-            DispatchQueue.main.async { MainActor.assumeIsolated { completion(url) } }
+            DispatchQueue.onMain { MainActor.assumeIsolated { completion(url) } }
         }
     }
 
@@ -322,10 +322,10 @@ enum ClipboardAndSave {
                 ) else { throw CocoaError(.fileWriteUnknown) }
                 let saved = try CaptureImageExporter.write(result.data, actualFormat: result.actualFormat,
                                                             to: url, confirmedFormat: overwrite)
-                DispatchQueue.main.async { completion(saved) }
+                DispatchQueue.onMain { completion(saved) }
             } catch {
                 MSnipLog.error(.export, "Save panel write (\(requested.fileExtension)) failed", error: error)
-                DispatchQueue.main.async {
+                DispatchQueue.onMain {
                     let alert = NSAlert()
                     alert.messageText = L("保存图片失败")
                     alert.informativeText = error.localizedDescription

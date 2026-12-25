@@ -19,6 +19,24 @@ private enum MainThreadDispatch {
     }
 }
 
+public extension DispatchQueue {
+    /// 收拢主队列异步派发（复用 `runOnMain` 单一入口，避免各调用处生成 Dispatch 默认参数与 ObjC block 桥接）
+    @inline(never)
+    static func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
+        MainThreadDispatch.enqueue(work)
+    }
+
+    @inline(never)
+    static func mainAfter(_ delay: TimeInterval, execute work: @escaping @MainActor @Sendable () -> Void) {
+        main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated(work) }
+    }
+
+    @inline(never)
+    static func mainAfter(_ delay: TimeInterval, execute work: DispatchWorkItem) {
+        main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+}
+
 /// 在 Int 索引上做稳定归并，避免为各种元素类型展开标准库的 Timsort；
 /// 通过间接分发阻断 SIL 闭包传播，避免为 20+ 处调用点复制整份归并循环。
 /// 每轮交换读写缓冲，相等时先取左侧元素以保持原序。
@@ -112,6 +130,21 @@ public extension String {
     /// 紧凑静态词集合展开
     @inline(never)
     var wordSet: Set<String> { Set(wordList) }
+
+    /// 共享收拢 CharacterSet 构造与泛型桥接，减少调用方代码段体积
+    @inline(never)
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    @inline(never)
+    var trimmedSpaces: String { trimmingCharacters(in: .whitespaces) }
+}
+
+public extension Substring {
+    @inline(never)
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    @inline(never)
+    var trimmedSpaces: String { trimmingCharacters(in: .whitespaces) }
 }
 
 public extension Array {

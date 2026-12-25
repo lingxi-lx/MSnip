@@ -62,9 +62,9 @@ enum CloudAPITranslator {
         target: TranslationTargetLang,
         profile: TranslationProviderProfile
     ) throws -> PreparedRequest {
-        let ep = profile.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let appId = profile.appIdOrSecretId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ep = profile.endpoint.trimmed
+        let key = profile.apiKey.trimmed
+        let appId = profile.appIdOrSecretId.trimmed
         let joined = lines.joined(separator: "\n")
 
         var req: URLRequest
@@ -91,7 +91,7 @@ enum CloudAPITranslator {
             let fromQ = source.microsoftCode.map { "&from=\(CloudRequestHelper.formEncode($0))" } ?? ""
             let fullURL = "\(base)\(sep)api-version=3.0&to=\(CloudRequestHelper.formEncode(target.microsoftCode))\(fromQ)"
             var hdrs = [("Ocp-Apim-Subscription-Key", key)]
-            let region = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let region = profile.model.trimmed
             if !region.isEmpty { hdrs.append(("Ocp-Apim-Subscription-Region", region)) }
             guard URL(string: fullURL) != nil else { throw CloudError.badConfig(base) }
             req = try makeJSONPostRequest(fullURL, headers: hdrs, jsonBody: lines.map { ["Text": $0] })
@@ -100,7 +100,7 @@ enum CloudAPITranslator {
             guard !appId.isEmpty, !key.isEmpty else { throw CloudError.badConfig(L("请填写腾讯云 SecretId 与 SecretKey")) }
             let customHost = URL(string: ep)?.host ?? ep
             let host = (!customHost.isEmpty && !customHost.contains("/")) ? customHost : "tmt.tencentcloudapi.com"
-            let trimmedModel = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedModel = profile.model.trimmed
             req = try CloudRequestHelper.makeTencentTC3Request(
                 host: host, service: "tmt", action: "TextTranslateBatch", version: "2018-03-21",
                 region: trimmedModel.isEmpty ? "ap-guangzhou" : trimmedModel,
@@ -170,7 +170,7 @@ enum CloudAPITranslator {
                 .replacingOccurrences(of: "{{to}}", with: target.tencentCode)
                 .replacingOccurrences(of: "{{from}}", with: source.tencentCode)
             req.httpBody = bodyStr.data(using: .utf8)
-            webhookPath = profile.customResponsePath.trimmingCharacters(in: .whitespacesAndNewlines)
+            webhookPath = profile.customResponsePath.trimmed
 
         default:
             throw CloudError.badConfig(profile.kind.displayName)
@@ -202,7 +202,7 @@ enum CloudAPITranslator {
         case .googleFree:
             guard let sentences = obj?["sentences"] as? [[String: Any]] else { throw CloudError.apiError(L("Google 翻译响应解析失败")) }
             let joined = sentences.compactMap { $0["trans"] as? String }.joined()
-            guard !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CloudError.apiError(L("未获取到 Google 翻译结果")) }
+            guard !joined.trimmed.isEmpty else { throw CloudError.apiError(L("未获取到 Google 翻译结果")) }
             return splitPreservingCount(joined, expected: expected)
 
         case .microsoft:
@@ -265,7 +265,7 @@ enum CloudAPITranslator {
                 }
                 throw CloudError.apiError(L("未能按路径「%@」提取译文", prep.webhookPath))
             }
-            if prep.webhookPath.isEmpty, let rawStr = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !rawStr.isEmpty {
+            if prep.webhookPath.isEmpty, let rawStr = String(data: data, encoding: .utf8)?.trimmed, !rawStr.isEmpty {
                 return splitPreservingCount(rawStr, expected: expected)
             }
             throw CloudError.apiError(L("响应非有效 JSON 或未能按路径「%@」提取译文", prep.webhookPath))
@@ -277,7 +277,7 @@ enum CloudAPITranslator {
 
     @inline(never)
     static func splitPreservingCount(_ text: String, expected: [String]) -> [String] {
-        if expected.count <= 1 { return [text.trimmingCharacters(in: .whitespacesAndNewlines)] }
+        if expected.count <= 1 { return [text.trimmed] }
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let parts = normalized.components(separatedBy: "\n")
         if parts.count == expected.count { return parts }

@@ -263,7 +263,7 @@ public enum RecordingAnnotationRenderer {
             drawStepBadge(center: center, tail: tail, number: number, color: item.color, lineWidth: item.lineWidth, alpha: alpha, scale: s, in: ctx)
 
         case .text(let nOrigin, let content):
-            let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = content.trimmed
             guard !trimmed.isEmpty else { return }
             let origin = CGPoint(x: nOrigin.x * w, y: nOrigin.y * h)
             drawTextCapsule(trimmed, at: origin, color: item.color, lineWidth: item.lineWidth, alpha: alpha, scale: s, boundsWidth: w, boundsHeight: h, in: ctx)

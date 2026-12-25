@@ -237,14 +237,14 @@ public enum SelectionActionResolver {
     }
 
     static func stripWrappers(_ raw: String, trailing: String) -> String {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = raw.trimmed
         for _ in 0..<2 {
             while let last = s.last, trailing.contains(last) { s.removeLast() }
             if s.count >= 3, let f = s.first, let l = s.last, isMatchingPair(f, l) {
                 s.removeFirst(); s.removeLast()
             }
         }
-        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.trimmed
     }
 
     public static func defaultPathProbe(_ path: String) -> SelectionPathProbeResult? {
@@ -305,7 +305,7 @@ public enum SelectionActionResolver {
         homeDirectory: String,
         probe: (String) -> SelectionPathProbeResult?
     ) -> SelectionLocalPath? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard trimmed.contains("/"), trimmed.count <= 1024,
               !trimmed.contains("\n"), !trimmed.contains("\r"), !trimmed.contains("\0"),
               detectURL(in: trimmed) == nil else {

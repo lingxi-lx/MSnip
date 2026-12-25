@@ -181,7 +181,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
     }
 
     private func rebuildRows(query: String) {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = query.trimmed
         var built: [RowItem] = []
 
         switch mode {
@@ -223,7 +223,7 @@ final class LanguagePickerPopover: NSObject, NSTableViewDataSource, NSTableViewD
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-            let q = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let q = searchField.stringValue.trimmed
             guard !q.isEmpty else { return false }
             let firstStandard = rows.compactMap { item -> String? in
                 if case .option(let raw, _, _, let isCustom) = item, !isCustom { return raw }

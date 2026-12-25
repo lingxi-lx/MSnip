@@ -305,7 +305,7 @@ final class SelectionBubbleController: NSObject {
 
     private func presentBubbleForSelection(_ raw: String, sourceApp: NSRunningApplication, near anchor: NSPoint,
                                            selection: CGRect? = nil, isEditable: Bool = false) async {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard !trimmed.isEmpty else { return }
         let configured = configuredActionsProvider?() ?? SelectionActionKind.defaultEnabled
         // 仅勾选了本地路径或贴便签（图片路径升级贴图）时才做后台路径探测
@@ -481,7 +481,7 @@ final class SelectionBubbleController: NSObject {
             return
         }
         hideBubble()
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = raw.trimmed
 
         switch action {
         case .openURL(let url):
@@ -750,7 +750,7 @@ final class SelectionBubbleController: NSObject {
             MainActor.assumeIsolated { self?.hideBubble() }
         }
         autoHideWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        DispatchQueue.mainAfter(seconds, execute: work)
     }
 
     private func hideBubble(keepingPanel: Bool = false) {

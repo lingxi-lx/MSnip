@@ -249,7 +249,7 @@ public struct Annotation: Equatable, Identifiable, Sendable {
         case .step:
             return false
         case .text(_, let s, _, _):
-            return s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return s.trimmed.isEmpty
         }
     }
 

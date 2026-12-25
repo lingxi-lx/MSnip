@@ -523,7 +523,7 @@ public enum CollageOverlaysRenderer {
         ctx: CGContext
     ) {
         guard style != .none, canvasRect.width >= 1, canvasRect.height >= 1 else { return }
-        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = rawText.trimmed
         let text = trimmed.isEmpty ? "MSnip" : trimmed
         let (_, margin) = adaptiveWatermarkMetrics(for: canvasRect)
         let alphaScale = min(1.0, max(0.10, opacity))

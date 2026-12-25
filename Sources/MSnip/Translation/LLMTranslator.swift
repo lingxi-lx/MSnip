@@ -83,7 +83,7 @@ enum LLMTranslator {
         }
         if count == 1 {
             let single = try await translateStream(text: lines[0], source: source, target: target, profile: profile, onChunk: streamCB)
-            return [single.trimmingCharacters(in: .whitespacesAndNewlines)]
+            return [single.trimmed]
         }
 
         let resolved = TranslationTargetLang.resolve(source: source, target: target, sampleText: lines.joined(separator: "\n"))
@@ -152,7 +152,7 @@ enum LLMTranslator {
     }
 
     private static func defaultModelName(for profile: TranslationProviderProfile) -> String {
-        let m = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let m = profile.model.trimmed
         if !m.isEmpty { return m }
         switch profile.kind {
         case .openAIResponses:     return "gpt-5-mini"
@@ -174,7 +174,7 @@ enum LLMTranslator {
         includeStore: Bool,
         disableThinking: Bool
     ) throws -> (request: URLRequest, format: SSEFormat) {
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = profile.apiKey.trimmed
         let url: URL?
         let format: SSEFormat
         var body: [String: Any]
@@ -261,7 +261,7 @@ enum LLMTranslator {
     }
 
     static func applyCustomHeaders(_ rawJSON: String, to req: inout URLRequest) {
-        let s = rawJSON.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = rawJSON.trimmed
         guard !s.isEmpty, let d = s.data(using: .utf8),
               let dict = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return }
         for (k, v) in dict { req.setValue(v, forHTTPHeaderField: k) }
@@ -337,10 +337,10 @@ extension LLMTranslator {
         var lastEmitAt: TimeInterval = 0
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            let t = line.trimmingCharacters(in: .whitespaces)
+            let t = line.trimmedSpaces
             if t.hasPrefix("data:") {
                 dataEvents += 1
-                let payload = t.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                let payload = t.dropFirst(5).trimmedSpaces
                 if payload == "[DONE]" { break }
                 if let delta = format.parseDelta(payload), !delta.isEmpty {
                     full += delta
@@ -406,7 +406,7 @@ enum LLMModelFetcher {
     }
 
     private static func buildModelsRequest(profile: TranslationProviderProfile) throws -> URLRequest {
-        let key = profile.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = profile.apiKey.trimmed
         let url: URL? = switch profile.kind {
         case .openAICompatible, .openAIResponses: LLMProtocolHelpers.resolveOpenAIModelsURL(profile.endpoint)
         case .anthropicCompatible:                LLMProtocolHelpers.resolveAnthropicModelsURL(profile.endpoint)

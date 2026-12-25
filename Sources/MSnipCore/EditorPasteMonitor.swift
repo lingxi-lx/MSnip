@@ -150,7 +150,7 @@ public final class EditorPasteMonitor {
     private static let axObserverCallback: AXObserverCallback = { _, _, _, refcon in
         guard let refcon else { return }
         let monitor = Unmanaged<EditorPasteMonitor>.fromOpaque(refcon).takeUnretainedValue()
-        DispatchQueue.main.async { [weak monitor] in
+        DispatchQueue.onMain { [weak monitor] in
             monitor?.onFocusChanged?()
         }
     }
@@ -179,13 +179,13 @@ public final class EditorPasteMonitor {
 
         if keyCode == kVK_ANSI_V && mods == .maskCommand {
             if !isRepeat {
-                DispatchQueue.main.async { [weak monitor] in
+                DispatchQueue.onMain { [weak monitor] in
                     monitor?.onCommandVPressed?()
                 }
             }
         } else if !isRepeat && EditorPasteMonitor.isClipboardMutationShortcut(keyCode: keyCode, modifiers: mods) {
             // 仅在按下 ⌘C / ⌘X 等可能改写剪贴板的快捷键时通知复核，普通打字与 ⌘S/⌘F/⌘P 等零唤醒、零 IPC
-            DispatchQueue.main.async { [weak monitor] in
+            DispatchQueue.onMain { [weak monitor] in
                 monitor?.onOtherKeyPressed?()
             }
         }
@@ -431,7 +431,7 @@ public enum EditorTerminalFocusDetector {
     private static let exactTerminalWords: Set<String> = ["console", "shell", "zsh", "bash", "fish", "tmux", "pty", "控制台", "调试控制台"]
 
     static func looksLikeCodeFilename(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard !trimmed.isEmpty else { return false }
         let normalized = trimmed
             .replacingOccurrences(of: "—", with: " ")
@@ -447,7 +447,7 @@ public enum EditorTerminalFocusDetector {
     }
 
     static func matchesTerminalLabel(_ raw: String) -> Bool {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = raw.trimmed
         guard !trimmed.isEmpty, !looksLikeCodeFilename(trimmed) else { return false }
         let lower = trimmed.lowercased()
 

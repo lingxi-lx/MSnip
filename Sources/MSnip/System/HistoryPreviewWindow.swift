@@ -492,7 +492,7 @@ final class HistoryPreviewController: NSObject, NSWindowDelegate, ReleasableWind
             MainActor.assumeIsolated { self?.ensureLiveTextAnalyzedIfNeeded() }
         }
         liveTextDwellWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+        DispatchQueue.mainAfter(0.8, execute: work)
     }
 
     func ensureLiveTextAnalyzedIfNeeded() {
@@ -706,7 +706,7 @@ extension HistoryPreviewController: NSSharingServicePickerDelegate, NSSharingSer
 
     nonisolated func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
         let id = ObjectIdentifier(picker)
-        DispatchQueue.main.async { [weak self] in
+        DispatchQueue.onMain { [weak self] in
             guard let picker = self?.activeSharingPicker, ObjectIdentifier(picker) == id else { return }
             self?.activeSharingPicker = nil
         }

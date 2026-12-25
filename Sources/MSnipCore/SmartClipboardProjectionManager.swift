@@ -449,7 +449,7 @@ public final class SmartClipboardProjectionManager {
             guard generation.isCurrent(token) else { return }
             let focus = EditorTerminalFocusDetector.detectFocusedTarget(pid: pid)
             guard generation.isCurrent(token) else { return }
-            DispatchQueue.main.async {
+            DispatchQueue.onMain {
                 MainActor.assumeIsolated {
                     guard generation.isCurrent(token) else { return }
                     onComplete(focus)
@@ -526,7 +526,7 @@ public final class SmartClipboardProjectionManager {
             return driver.scheduleDelay(delay, action: action)
         }
         let work = DispatchWorkItem { runOnMain { action() } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.mainAfter(delay, execute: work)
         return work
     }
 

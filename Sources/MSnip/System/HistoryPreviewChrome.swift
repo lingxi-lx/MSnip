@@ -135,7 +135,7 @@ struct PreviewZoomHUD {
             })
         }
         fadeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: work)
+        DispatchQueue.mainAfter(0.65, execute: work)
     }
 
     mutating func cancel() { fadeWork?.cancel(); fadeWork = nil; view.isHidden = true; view.alphaValue = 0 }

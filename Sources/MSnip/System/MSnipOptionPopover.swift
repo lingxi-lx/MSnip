@@ -507,7 +507,7 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
         let hasItems = !filteredIndices.isEmpty
         if let empty = emptyLabel {
             empty.isHidden = hasItems
-            empty.stringValue = (isSearchable && !(searchField?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true))
+            empty.stringValue = (isSearchable && !(searchField?.stringValue.trimmed.isEmpty ?? true))
                 ? L("没有匹配的选项")
                 : emptyMessage
         }
@@ -697,7 +697,7 @@ final class MSnipOptionPopover: NSObject, NSPopoverDelegate, NSTableViewDataSour
     // MARK: - 搜索过滤
 
     func controlTextDidChange(_ obj: Notification) {
-        let q = (searchField?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = (searchField?.stringValue ?? "").trimmed.lowercased()
         if q.isEmpty {
             filteredIndices = Array(allItems.indices)
         } else {

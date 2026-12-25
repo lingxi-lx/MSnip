@@ -173,7 +173,7 @@ enum VisionTextExtractor {
         req.symbologies = supportedBarcodes
         try? VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([req])
         let rawItems: [DetectedBarcode] = (req.results ?? []).compactMap { item in
-            guard let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let s = item.payloadStringValue?.trimmed,
                   !s.isEmpty else { return nil }
             return DetectedBarcode(
                 payload: s,
@@ -269,7 +269,7 @@ enum VisionTextExtractor {
 
         var rawBarcodes: [DetectedBarcode] = []
         for item in barcodeReq?.results ?? [] {
-            if let s = item.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+            if let s = item.payloadStringValue?.trimmed, !s.isEmpty {
                 rawBarcodes.append(DetectedBarcode(
                     payload: s,
                     box: prepared.mapBoxBack(item.boundingBox),

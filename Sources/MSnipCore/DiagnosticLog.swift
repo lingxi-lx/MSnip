@@ -269,16 +269,29 @@ public enum MSnipLog {
         return file
     }
 
-    public static func info(_ category: MSnipLogCategory, _ message: @autoclosure () -> String) {
-        write(.info, category, message())
+    @inline(never)
+    public static func info(_ category: MSnipLogCategory, _ message: String) {
+        write(.info, category, message)
     }
 
-    public static func warning(_ category: MSnipLogCategory, _ message: @autoclosure () -> String, error: Error? = nil) {
-        write(.warning, category, compose(message(), error))
+    @inline(never)
+    public static func warning(_ category: MSnipLogCategory, _ message: String) {
+        write(.warning, category, message)
     }
 
-    public static func error(_ category: MSnipLogCategory, _ message: @autoclosure () -> String, error: Error? = nil) {
-        write(.error, category, compose(message(), error))
+    @inline(never)
+    public static func warning(_ category: MSnipLogCategory, _ message: String, error: Error?) {
+        write(.warning, category, compose(message, error))
+    }
+
+    @inline(never)
+    public static func error(_ category: MSnipLogCategory, _ message: String) {
+        write(.error, category, message)
+    }
+
+    @inline(never)
+    public static func error(_ category: MSnipLogCategory, _ message: String, error: Error?) {
+        write(.error, category, compose(message, error))
     }
 
     public static func flush() {

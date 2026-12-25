@@ -267,7 +267,7 @@ public enum MSnipL10n {
     /// `(s)` 单复数：数量是 1 时去掉，其他数字补成 s（「1 item」「0 items」「3 items」）；
     /// 参数不是数字时原样保留 `(s)`，不猜
     static func resolvePlural(_ text: String, count: String?) -> String {
-        guard let raw = count?.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ""),
+        guard let raw = count?.trimmedSpaces.replacingOccurrences(of: ",", with: ""),
               let value = Double(raw) else { return text }
         return text.replacingOccurrences(of: "(s)", with: value == 1 ? "" : "s")
     }

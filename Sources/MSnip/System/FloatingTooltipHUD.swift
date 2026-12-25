@@ -1,4 +1,5 @@
 import AppKit
+import MSnipCore
 import CoreGraphics
 import Foundation
 import QuartzCore
@@ -33,7 +34,7 @@ enum FloatingTooltipHUD {
         style: Style = .standard,
         preferBelow: Bool = false
     ) {
-        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
+        guard let raw = text?.trimmed, !raw.isEmpty,
               let win = view.window, win.isVisible, !view.isHiddenOrHasHiddenAncestor else {
             hide(for: view)
             return
@@ -80,7 +81,7 @@ enum FloatingTooltipHUD {
                 }
             }
             pendingWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
+            DispatchQueue.mainAfter(0.22, execute: work)
         }
     }
 

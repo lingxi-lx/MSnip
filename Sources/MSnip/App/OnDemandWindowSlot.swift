@@ -1,4 +1,5 @@
 import AppKit
+import MSnipCore
 
 /// 关窗即释放的窗口控制器：窗口关闭后由 `OnDemandWindowSlot` 丢弃整个控制器（视图树、布局约束与图层），下次打开再重建
 @MainActor
@@ -58,7 +59,7 @@ enum MemoryRelief {
             }
         }
         pendingWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.mainAfter(delay, execute: work)
     }
 }
 
@@ -67,7 +68,7 @@ enum MemoryRelief {
 private func bindOnDemandRelease(to owner: ReleasableWindowOwner, clear: @escaping @MainActor () -> Bool) {
     owner.onWindowClosed = {
         // 等关闭流程走完的下一轮主线程再释放，避免在 windowWillClose 中途销毁窗口；期间若被重新打开则保留
-        DispatchQueue.main.async {
+        DispatchQueue.onMain {
             let released = MainActor.assumeIsolated { clear() }
             guard released else { return }
             // 视图树销毁后把分配器里空出的整页还给系统，否则要等系统内存紧张才回收，活动监视器里会一直偏高

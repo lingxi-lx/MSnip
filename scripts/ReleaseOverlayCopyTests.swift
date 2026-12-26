@@ -27,6 +27,30 @@ enum ReleaseOverlayCopyTests {
         print("  ✓ 抓屏、框选、长图与录屏的互斥检查")
     }
 
+    /// 底图色域不匹配时，提交图层会临时转换整屏像素。用两个标准色域覆盖不同的显示器默认值。
+    private static func checkFrozenImage(on screen: NSScreen) {
+        for name in [CGColorSpace.sRGB, CGColorSpace.displayP3] {
+            for scale: CGFloat in [1, 2] {
+                let space = CGColorSpace(name: name)!
+                let width = Int(screen.frame.width * scale)
+                let ctx = CGContext(data: nil, width: width, height: 128, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                let image = ctx.makeImage()!
+                let view = OverlayView(
+                    snapshot: ScreenSnapshot(screen: screen, displayID: 0, cgImage: image),
+                    regionDetector: RegionDetector(windows: [], chrome: .empty, primaryScreenHeight: screen.frame.height),
+                    initialColorIndex: 0, initialLineWidth: 2, colorCopyFormat: .hex,
+                    showShortcutTips: false, lastHistorySelection: nil, pinHint: ""
+                )
+                let window = OverlayWindow(screen: screen, contentView: view)
+                let layer = window.contentView?.layer
+                check(window.colorSpace?.cgColorSpace.map { CFEqual($0, space) } == true, "冻结窗口未沿用底图色域")
+                check(layer?.contents as AnyObject? === image && layer?.contentsScale == scale, "冻结底图被替换或缩放比例错误")
+            }
+        }
+        print("  ✓ 冻结窗口沿用 sRGB 和 Display P3 底图与原始缩放比例")
+    }
+
     private static func checkHistoryDrag(_ image: CGImage) {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let queue = DispatchQueue(label: "msnip.tests.history-drag")
@@ -223,6 +247,7 @@ enum ReleaseOverlayCopyTests {
             showShortcutTips: false, lastHistorySelection: nil, pinHint: ""
         )
         checkCaptureState()
+        checkFrozenImage(on: screen)
         checkHistoryDrag(image)
         checkSelectionActions()
         await checkManualShelf(view.snapshot)

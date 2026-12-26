@@ -14,7 +14,7 @@ This page records MSnip's measured memory use before and after each feature. Eve
 
 - Memory rises only the first time each feature is used. Repeated use does not add more.
 - `leaks` was run 5 times and found 0 leaks every time.
-- When a feature ends or a window closes, all of MSnip's own objects are freed. What remains is macOS system caches.
+- In this 1080p run, the controllers and views were released when their windows closed. System caches and free pages held by the allocator can still count toward the process footprint.
 
 ## Setup and method
 
@@ -130,10 +130,25 @@ Listed size and actual use are not always equal:
 
 These caches are built the first time a kind of window appears and reused after that, which is why each feature raises memory only on first use. macOS offers no API to free them on demand.
 
+## 7. Region captures at 4K and 5K (2026-12-25)
+
+For [#104](https://github.com/xy-tuoren/MSnip/issues/104), we compared the capture window before and after the change in isolated test processes on Apple silicon running macOS 27.2. ScreenCaptureKit captured an sRGB test pattern on a single 2× virtual display. Matching the window's color space to the frozen image avoided a full-screen color conversion.
+
+| Display | During selection, before → after | One minute after saving a PNG, before → after |
+|---|---:|---:|
+| 3840 × 2160 | 118.9 → 57.2 MiB | 54.9 → 23.3 MiB |
+| 5120 × 2880 | 170.2 → 57.2 MiB | 80.4 → 23.5 MiB |
+
+Selection figures are medians of three captures of an 830 × 510 pt region. The one-minute readings come from a separate single run with a 760 × 436 pt region, history and Quick Access enabled, and automatic Shelf additions disabled. The test processes skipped the menu bar, global shortcuts, and QR scanning. Results vary with the display profile and when macOS reclaims memory.
+
+Both versions released the full-screen image within about a second of saving. On the older build, `vmmap --summary` still showed 31.7 MiB at 4K and 56.3 MiB at 5K under `Malloc Large (empty)`. Those regions were absent after the change. We then opened and closed General Settings offscreen. Both versions were near 33 MiB after two minutes and between 32.7 and 33.7 MiB after ten minutes. The biggest savings were during selection and shortly after saving.
+
+In this longer test, `leaks` reported one 32-byte allocation in each of the four processes. A minimal test reproduced it when the harness stored the Settings window's `OnDemandWindowSlot` as a `static let`. The allocation appeared on the first Swift weak reference and did not grow over 100 more cycles. In two runs with synthetic images and the app's own `AppController.settingsSlot`, we opened and closed Settings 25 times per run. The windows and controllers were released and `leaks` reported zero leaks in both runs.
+
 ## Optimizations in place
 
 - Settings, Collage, OCR, Math, the Permission Guide, the capture overlay, pins, scrolling capture, recording, and the Shelf all call `malloc_zone_pressure_relief` when they close, returning free memory pages to the system, and clear the SF Symbols cache when possible.
-- Capture history thumbnails are not decoded at launch. The Shelf is destroyed together with its large thumbnails 30 seconds after it hides.
+- Capture history thumbnails are not decoded at launch. The Shelf starts its 30-second idle timer when hiding begins, then releases its panel and large thumbnails. Quick Access and notifications release their panels after the fade duration even if the lock screen delays animation callbacks.
 - Each capture's 212×124 Shelf thumbnail stays in memory only until it is written to disk, then is freed and read back from disk when needed (since 2026-12-09). Before this change, every capture kept an extra 112 KB if the Shelf was never opened; after it, 3 captures in a row leave 0 bitmap memory (`CG Raster Data`).
 
 ## Reproduce it yourself
@@ -141,7 +156,7 @@ These caches are built the first time a kind of window appears and reused after 
 ```bash
 P=$(pgrep -x -P 1 MSnip)        # main process; without -P 1 the OCR helper is included too
 footprint -p $P | head -3       # total footprint, matching Activity Monitor's Memory column
-leaks $P | grep 'leaks for'     # leak check
+leaks $P | grep -E 'leaks? for' # match both “1 leak” and plural counts
 heap $P | awk '$NF=="MSnip"'    # MSnip's own live objects
 vmmap --summary $P              # resident, dirty, and compressed memory by type
 ```

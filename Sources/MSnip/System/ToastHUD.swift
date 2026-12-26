@@ -4,6 +4,20 @@ import Foundation
 import MSnipCore
 import QuartzCore
 
+extension NSPanel {
+    /// 屏幕休眠时，AppKit 会一直持有仍有位置或透明度动画的面板。
+    /// 移除内容后用零时长动画结束这两种动画，连同空面板一起释放。
+    func discardAnimatedPanel() {
+        orderOut(nil)
+        contentView = nil
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            animator().alphaValue = 0
+            animator().setFrame(frame, display: false)
+        }
+    }
+}
+
 /// 陶瓷白立体悬浮通知卡片 HUD：
 /// - 位于屏幕底部居中黄金视线区（Dock 上方），上滑回弹入场，不遮挡顶部标签栏与标题栏；
 /// - 快存通知内置真实截图缩略图预览、底部倒计时细进度条（悬停自动暂停）与首击直达访达按钮。
@@ -43,6 +57,20 @@ enum ToastHUD {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         return p
     }
+
+    /// 锁屏时动画完成回调可能暂停。通知和速览卡按淡出时长收起，悬停、拖动或替换时可取消。
+    static func fadeOut(_ panel: RecordingDrawPanel, to frame: NSRect, then dismiss: @escaping @MainActor () -> Void) -> DispatchWorkItem {
+        let duration = 0.20
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = duration
+            panel.animator().alphaValue = 0.0
+            panel.animator().setFrame(frame, display: true)
+        }
+        let work = DispatchWorkItem { MainActor.assumeIsolated { dismiss() } }
+        DispatchQueue.mainAfter(duration, execute: work)
+        return work
+    }
+
     // 面板的 contentView 是背板容器，判断提示身份和原地更新都用容器里的卡片。
     private static var activeCard: ToastCardView?
     private static var activeTargetFrame: NSRect = .zero
@@ -154,6 +182,20 @@ enum ToastHUD {
         showProgress(message: "Download", progress: 0.75)
         pending.dismiss()
         if !isShowingProgress { failures.append("An old pending toast dismissed newer progress") }
+        show(message: "Saved", actionTitle: "Open", onAction: {})
+        guard let toast = activePanel, let view = activeCard else { return failures + ["Missing timed toast"] }
+        startCountdown(duration: 1, for: toast, view: view)
+        dismissWorkItem?.perform()
+        let oldFade = dismissWorkItem
+        handleHoverChanged(true, holdSeconds: 1)
+        handleHoverChanged(false, holdSeconds: 1)
+        oldFade?.perform()
+        if activePanel !== toast { failures.append("Stale fade dismissed the resumed toast") }
+        dismissWorkItem?.perform()
+        dismissWorkItem?.perform()
+        if activePanel != nil || activeCard != nil || dismissWorkItem != nil || toast.contentView != nil {
+            failures.append("Timed toast kept its panel, card or countdown")
+        }
         return failures
     }
 
@@ -340,7 +382,8 @@ enum ToastHUD {
         scheduledPending?.isDismissed = true; scheduledPending = nil
         dismissWorkItem?.cancel(); dismissWorkItem = nil
         isHovering = false
-        activePanel?.orderOut(nil); activePanel = nil; activeCard = nil
+        activePanel?.discardAnimatedPanel()
+        activePanel = nil; activeCard = nil
     }
 
     private static func handleHoverChanged(_ hovering: Bool, holdSeconds: TimeInterval) {
@@ -360,18 +403,10 @@ enum ToastHUD {
         dismissWorkItem?.cancel(); dismissWorkItem = nil
         guard !isHovering else { view.resetProgressBarFull(); return }
         if view.hasAction { view.startProgressAnimation(duration: duration) }
-        let work = DispatchWorkItem {
+        let work = DispatchWorkItem { [weak panel] in
             MainActor.assumeIsolated {
-                guard let current = activePanel, current === panel, !isHovering else { return }
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.20
-                    current.animator().alphaValue = 0.0
-                    current.animator().setFrame(activeTargetFrame.offsetBy(dx: 0, dy: -10), display: true)
-                } completionHandler: {
-                    MainActor.assumeIsolated {
-                        if activePanel === panel, !isHovering { panel.orderOut(nil); activePanel = nil; activeCard = nil }
-                    }
-                }
+                guard let panel, activePanel === panel, !isHovering else { return }
+                dismissWorkItem = fadeOut(panel, to: activeTargetFrame.offsetBy(dx: 0, dy: -10)) { dismissImmediate() }
             }
         }
         dismissWorkItem = work

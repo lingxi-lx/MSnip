@@ -128,8 +128,8 @@ final class ShelfPanelController: NSObject {
     }
 
     func show(on screen: NSScreen? = nil, peekDuration: TimeInterval = 0, fromHotkey: Bool = false, triggerAnchorX: CGFloat? = nil) {
-        idleTeardownWork?.cancel(); idleTeardownWork = nil
         guard let targetScreen = screen ?? screenUnderCursor() else { return }
+        idleTeardownWork?.cancel(); idleTeardownWork = nil
         activeScreenFrame = targetScreen.frame
         lastTriggerAnchorX = fromHotkey ? nil : triggerAnchorX
         ensurePanelBuilt()
@@ -180,16 +180,17 @@ final class ShelfPanelController: NSObject {
         clearAllHoverStates()
         guard isVisible, let panel else { return }
         isVisible = false
+        // 锁屏时淡出动画的完成回调可能推迟到解锁，空闲时间从收起时算。
+        scheduleIdlePanelTeardown()
         let endRect = panel.frame.offsetBy(dx: 0, dy: 14)
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.14; ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().setFrame(endRect, display: true); panel.animator().alphaValue = 0.0
-        }, completionHandler: { [weak self] in
+        }, completionHandler: { [weak self, weak panel] in
             MainActor.assumeIsolated {
-                guard let self, !self.isVisible else { return }
-                self.panel?.orderOut(nil)
+                guard let self, let panel, self.panel === panel, !self.isVisible else { return }
+                panel.orderOut(nil)
                 self.stripView?.subviews.forEach { $0.removeFromSuperview() }
-                self.scheduleIdlePanelTeardown()
             }
         })
     }
@@ -201,8 +202,7 @@ final class ShelfPanelController: NSObject {
             MainActor.assumeIsolated {
                 guard let self, !self.isVisible else { return }
                 self.idleTeardownWork = nil
-                self.panel?.contentView = nil
-                self.panel?.orderOut(nil)
+                self.panel?.discardAnimatedPanel()
                 self.panel = nil
                 self.effectView = nil; self.rootView = nil; self.scrollView = nil; self.stripView = nil
                 self.railView = nil; self.leftNavBtn = nil; self.rightNavBtn = nil; self.emptyLabel = nil
@@ -766,6 +766,9 @@ extension ShelfPanelController {
                     failures.append("Shelf: right-click on second image card did not open preview at index 1")
                 }
                 ring.flushPendingWrites()
+                if ring.shelfThumbnail(for: e1) == nil || ring.residentShelfThumbnailCount == 0 {
+                    failures.append("Shelf: missing cached thumbnail before teardown")
+                }
                 if let sampleURL = ring.fileURL(for: e1) {
                     if ShelfStore.resolveClipboardLocalFileURL(from: "'\(sampleURL.path)'")?.standardizedFileURL != sampleURL.standardizedFileURL {
                         failures.append("Shelf: quoted local image path from clipboard was not resolved")
@@ -778,6 +781,16 @@ extension ShelfPanelController {
                 failures.append("Shelf: could not build mixed preview cards")
             }
         }
+        // 不等待动画回调，直接模拟隐藏后满 30 秒的回收。
+        shelf.isVisible = true
+        shelf.hide(manual: true)
+        if let work = shelf.idleTeardownWork {
+            work.perform()
+            work.cancel()
+            if shelf.panel != nil || shelf.stripView != nil || ring.residentShelfThumbnailCount != 0 {
+                failures.append("Shelf: hidden panel or thumbnails not released")
+            }
+        } else { failures.append("Shelf: waiting for the hide animation to schedule cleanup") }
         return failures
     }
 }

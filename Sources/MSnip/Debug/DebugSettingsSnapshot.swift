@@ -47,6 +47,7 @@ enum DebugSettingsSnapshot {
         weak var trimCropProbe: RecordingTrimWindowController?
         weak var trimGIFProbe: RecordingTrimWindowController?
         weak var tipsProbe: QuickTipsWindowController?
+        weak var quickAccessProbe: NSPanel?
         var formFailures: [String] = []
         var accessibilityFailures: [String] = []
         autoreleasepool {
@@ -147,6 +148,7 @@ enum DebugSettingsSnapshot {
         accessibilityFailures += auditSelectionBar()
         formFailures += auditQuickSaveDelivery()
         formFailures += ToastHUD.auditProgressPresentation()
+        formFailures += autoreleasepool { QuickAccessOverlayController.auditDismissal { quickAccessProbe = $0 } }
         renderCustomBars(to: outDir, suffix: suffix)
         autoreleasepool {
             let studio = CollageStudioController(); collageProbe = studio
@@ -168,7 +170,7 @@ enum DebugSettingsSnapshot {
                       ("CollageStudioController", collageProbe != nil), ("OCRResultController", ocrProbe != nil),
                       ("LatexResultController", latexProbe != nil), ("HistoryPreviewController", previewProbe != nil),
                       ("TextTranslateWindowController", textTranslateProbe != nil),
-                      ("QuickTipsWindowController", tipsProbe != nil),
+                      ("QuickTipsWindowController", tipsProbe != nil), ("QuickAccessPanel", quickAccessProbe != nil),
                       ("RecordingTrimWindowController(MP4)", trimMP4Probe != nil),
                       ("RecordingTrimWindowController(Crop)", trimCropProbe != nil),
                       ("RecordingTrimWindowController(GIF)", trimGIFProbe != nil)].filter(\.1).map(\.0)
